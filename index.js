@@ -74,16 +74,7 @@ client.on('messageCreate', async (message) => {
     if (!member) return message.reply('Atılacaq istifadəçini etiketlə. Məsələn: `!kick @istifadeci`');
     await member.kick().catch(() => message.reply('Bu istifadəçini atmaq olmadı.'));
     message.reply(`${member.user.tag} serverdən atıldı.`);
-  }
-    } else if (command === 'yardim' || command === 'yardım') {
-    const footers = [
-      '➕ .destek yazarak sunucumuza gelebilir, hata bildirebilirsiniz ➕',
-      '.davet yazarak beni sunucularına ekleyebilirsin'
-    ];
-    const randomFooter = footers[Math.floor(Math.random() * footers.length)];
-
-    const extraText = args.length > 0 ? `\n\n**Not:** ${args.join(' ')}` : '';
-
+  } else if (command === 'yardim' || command === 'yardım') {
     const helpEmbed = new EmbedBuilder()
       .setTitle('✨ YARDIM MENÜSÜ ✨')
       .setColor(0xff0000)
@@ -102,14 +93,12 @@ client.on('messageCreate', async (message) => {
           '🎨 **`.logolar`**',
           '✉️ **`.geridönüş-öneri`** yazarak yaratıcıma DM atabilirsiniz.',
           '',
-          '[Beni davet etmek için tıkla](https://discord.com/oauth2/authorize?client_id=800743124808892416&scope=bot&permissions=2147483647)' +
-            extraText
+          '[Botu eklemek için tıkla](https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663)'
         ].join('\n')
-      )
-      .setFooter({ text: randomFooter });
+      );
 
     message.reply({ embeds: [helpEmbed] });
-      
-});
+  
+    });
 
 client.login(process.env.DISCORD_TOKEN);
