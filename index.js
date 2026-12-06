@@ -44,12 +44,13 @@ client.on('messageCreate', async (message) => {
 
   const icerikKucuk = message.content.toLowerCase().trim();
 
-  // Küfür engel kontrolü (komutların kendisi hariç)
+  // Küfür engel kontrolü
   if (
     kufurAktifSunucular.has(message.guild.id) &&
     !icerikKucuk.startsWith(`${PREFIX}küfür-aç`) &&
+    !icerikKucuk.startsWith(`${PREFIX}kufur-ac`) &&
     !icerikKucuk.startsWith(`${PREFIX}küfür-kapa`) &&
-    !message.member?.permissions.has(PermissionFlagsBits.ManageMessages)
+    !icerikKucuk.startsWith(`${PREFIX}kufur-kapa`)
   ) {
     const kufurVarMi = kufurKelimeler.some((kelime) => {
       const regex = new RegExp(`(^|[^a-zA-ZçğıöşüÇĞİÖŞÜ0-9])${kelime}([^a-zA-ZçğıöşüÇĞİÖŞÜ0-9]|$)`, 'i');
@@ -57,16 +58,16 @@ client.on('messageCreate', async (message) => {
     });
 
     if (kufurVarMi) {
-      await message.delete().catch(() => {});
-      const uyari = await message.channel
-        .send(`${message.author}, bu sunucuda küfür engeli açık!`)
-        .catch(() => null);
-      if (uyari) setTimeout(() => uyari.delete().catch(() => {}), 4000);
+      const silindi = await message.delete().then(() => true).catch(() => false);
+      if (!silindi) {
+        return message.channel.send('⚠️ Küfür mesajını silemedim; bota **Mesajları Yönet** yetkisi ver.').catch(() => {});
+      }
+      await message.channel.send(`${message.author}, bu sunucuda küfür engeli açık!`).catch(() => {});
       return;
     }
   }
 
-  // SA-AS sistemi (büyük/küçük harf fark etmez)
+  // SA-AS sistemi (sa, Sa, sA, SA)
   if (saAsAktifSunucular.has(message.guild.id) && icerikKucuk === 'sa') {
     return message.reply('Aleyküm selam, hoş geldin!');
   }
@@ -106,9 +107,11 @@ client.on('messageCreate', async (message) => {
     if (!count || count < 1 || count > 100) {
       return message.reply('1 ile 100 arasında bir sayı gir. Örnek: `.sil 10`');
     }
-    await message.channel.bulkDelete(count, true).catch(() => {});
-    const msg = await message.channel.send(`${count} mesaj silindi.`).catch(() => null);
-    if (msg) setTimeout(() => msg.delete().catch(() => {}), 3000);
+    const silinenler = await message.channel.bulkDelete(count, true).catch(() => null);
+    if (!silinenler) {
+      return message.reply('Mesajları silemedim; bota **Mesajları Yönet** yetkisi ver veya mesajlar 14 günden eski olmasın.');
+    }
+    message.channel.send(`🧹 **${silinenler.size}** mesaj silindi.`).catch(() => {});
   } else if (command === 'ban') {
     if (!message.member.permissions.has(PermissionFlagsBits.BanMembers)) {
       return message.reply('Üye yasaklama yetkin yok.');
