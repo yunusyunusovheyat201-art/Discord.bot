@@ -74,7 +74,8 @@ client.on('messageCreate', async (message) => {
     if (!member) return message.reply('Atılacaq istifadəçini etiketlə. Məsələn: `!kick @istifadeci`');
     await member.kick().catch(() => message.reply('Bu istifadəçini atmaq olmadı.'));
     message.reply(`${member.user.tag} serverdən atıldı.`);
-  } else if (command === 'yardim' || command === 'yardım') {
+  } 
+} else if (command === 'yardim' || command === 'yardım') {
     const helpEmbed = new EmbedBuilder()
       .setTitle('✨ YARDIM MENÜSÜ ✨')
       .setColor(0xff0000)
