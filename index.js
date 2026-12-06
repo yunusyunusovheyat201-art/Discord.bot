@@ -1,5 +1,5 @@
 const http = require('http');
-const { Client, GatewayIntentBits, PermissionFlagsBits, EmbedBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, PermissionFlagsBits, EmbedBuilder, ActivityType } = require('discord.js');
 
 const PREFIX = '.';
 
@@ -37,6 +37,13 @@ const client = new Client({
 
 client.once('ready', () => {
   console.log(`Bot aktif: ${client.user.tag}`);
+
+  // Oynuyor / Dinliyor durumu:
+  // Oynuyor için: ActivityType.Playing
+  // Dinliyor için: ActivityType.Listening
+  client.user.setActivity('NivaNexus | .yardım', {
+    type: ActivityType.Playing
+  });
 });
 
 client.on('messageCreate', async (message) => {
@@ -266,3 +273,4 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
+      
