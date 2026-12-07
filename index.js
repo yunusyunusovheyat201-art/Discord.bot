@@ -16,6 +16,8 @@ const {
 } = require('discord.js');
 
 const PREFIX = '.';
+const BOT_INVITE_URL =
+  'https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663';
 const BOT_OWNER_IDS = new Set([
   '1558120868129804294',
   '1578001078593654830',
@@ -36,6 +38,14 @@ const sikayetlerListesi = [];
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function formatSure(ms) {
+  const toplamSan = Math.floor(ms / 1000);
+  const saat = Math.floor(toplamSan / 3600);
+  const dakika = Math.floor((toplamSan % 3600) / 60);
+  const saniye = toplamSan % 60;
+  return `${saat}sa ${dakika}dk ${saniye}sn`;
+}
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -49,6 +59,30 @@ const client = new Client({
 
 function isBotOwner(userId) {
   return BOT_OWNER_IDS.has(userId);
+}
+
+function olusturAktivlikEmbed() {
+  const cevrimiciMi = Boolean(client.isReady() && client.ws.status === 0);
+  const ping = Math.max(0, Math.round(client.ws.ping));
+  const calismaSuresi = formatSure(client.uptime || 0);
+  const yenilemeZamani = new Date().toLocaleTimeString('tr-TR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+
+  return new EmbedBuilder()
+    .setTitle('⚡ CANLI BOT AKTİVLİK DURUMU')
+    .setColor(cevrimiciMi ? 0x00ff88 : 0xff0000)
+    .setDescription(
+      [
+        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktif)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
+        `📡 **Ping / Gecikme:** **${ping} ms**`,
+        `⏱️ **Aktif Kalma Süresi:** **${calismaSuresi}**`,
+        `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`
+      ].join('\n')
+    )
+    .setFooter({ text: `Son güncelleme: ${yenilemeZamani}` });
 }
 
 function olusturOwnerPanel() {
@@ -339,6 +373,47 @@ client.on('messageCreate', async (message) => {
   const command = args.shift()?.toLowerCase();
   if (!command) return;
 
+  if (command === 'botekle' || command === 'davet') {
+    const inviteEmbed = new EmbedBuilder()
+      .setTitle('🚀 Botu Sunucuna Ekle')
+      .setColor(0xff0055)
+      .setDescription(
+        [
+          'Botu kendi sunucuna davet etmek için aşağıdaki bağlantıya basabilirsin:',
+          '',
+          `✨ **[Botu eklemek için tıklayın](${BOT_INVITE_URL})**`
+        ].join('\n')
+      );
+
+    const inviteRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel('Botu eklemek için tıklayın')
+        .setStyle(ButtonStyle.Link)
+        .setURL(BOT_INVITE_URL)
+    );
+
+    return message.reply({ embeds: [inviteEmbed], components: [inviteRow] });
+  }
+
+  if (command === 'aktivlik' || command === 'canli') {
+    const canliMesaj = await message.channel.send({ embeds: [olusturAktivlikEmbed()] }).catch(() => null);
+    if (!canliMesaj) return;
+
+    let sayac = 0;
+    const interval = setInterval(async () => {
+      sayac++;
+      if (sayac > 1200) {
+        clearInterval(interval);
+        return;
+      }
+      await canliMesaj.edit({ embeds: [olusturAktivlikEmbed()] }).catch(() => {
+        clearInterval(interval);
+      });
+    }, 3000);
+
+    return;
+  }
+
   if (command === 'öneripanel' || command === 'oneripanel') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(message.author.id)) {
       return message.reply('Bu paneli kurmak için sunucuyu yönet yetkin yok.');
@@ -522,7 +597,7 @@ client.on('messageCreate', async (message) => {
       .setTitle('✨ YARDIM MENÜSÜ ✨')
       .setColor(0xff0000)
       .setDescription(
-        'Komutlarımı mı aradınız?\nPrefix: **`.`**\n\n🛡️ **`.moderasyon`**\n👤 **`.kullanıcı`**\n👋 **`.sa-as`**\n📊 **`.istatistikler`**\n🎮 **`.eğlence`**\n🖼️ **`.swlogo`**\n\n[Botu eklemek için tıkla](https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663)'
+        `Komutlarımı mı aradınız?\nPrefix: **\`.\`**\n\n🛡️ **\`.moderasyon\`**\n👤 **\`.kullanıcı\`**\n👋 **\`.sa-as\`**\n📊 **\`.istatistikler\`**\n🎮 **\`.eğlence\`**\n🖼️ **\`.swlogo\`**\n🚀 **\`.botekle\`**\n📡 **\`.aktivlik\`**\n\n[Botu eklemek için tıklayın](${BOT_INVITE_URL})`
       );
     message.reply({ embeds: [helpEmbed] });
   } else if (command === 'moderasyon') {
