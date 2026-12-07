@@ -26,6 +26,8 @@ const kufurKelimeler = [
 const kufurAktifSunucular = new Set();
 const saAsAktifSunucular = new Set();
 
+const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -38,9 +40,6 @@ const client = new Client({
 client.once('ready', () => {
   console.log(`Bot aktif: ${client.user.tag}`);
 
-  // Oynuyor / Dinliyor durumu:
-  // Oynuyor için: ActivityType.Playing
-  // Dinliyor için: ActivityType.Listening
   client.user.setActivity('NivaNexus | .yardım', {
     type: ActivityType.Playing
   });
@@ -85,7 +84,77 @@ client.on('messageCreate', async (message) => {
   const command = args.shift()?.toLowerCase();
   if (!command) return;
 
-  if (command === 'ping') {
+  // Gizli yetkili komutu: .dm <etiket/herkes> <mesaj>
+  if (command === 'dm') {
+    if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('Bu komutu sadece **Yönetici** yetkisine sahip kişiler kullanabilir.');
+    }
+
+    const hedef = args[0]?.toLowerCase();
+    if (!hedef) {
+      return message.reply('Kullanım: `.dm @kullanıcı <mesaj>` veya `.dm herkes <mesaj>`');
+    }
+
+    if (hedef === 'herkes' || hedef === 'everyone') {
+      const duyuruMesaji = args.slice(1).join(' ').trim();
+      if (!duyuruMesaji) {
+        return message.reply('Herkese gönderilecek mesajı yazmalısın. Örnek: `.dm herkes Duyuru metni`');
+      }
+
+      const durumMesaji = await message.reply('📨 Sunucudaki üyelere DM gönderimi başlatıldı, lütfen bekle...');
+      await message.guild.members.fetch().catch(() => {});
+
+      const uyeler = message.guild.members.cache.filter((m) => !m.user.bot);
+      let basarili = 0;
+      let basarisiz = 0;
+
+      for (const [, uye] of uyeler) {
+        const gonderildi = await uye
+          .send(`📩 **${message.guild.name}** sunucusundan mesaj:\n\n${duyuruMesaji}`)
+          .then(() => true)
+          .catch(() => false);
+
+        if (gonderildi) basarili++;
+        else basarisiz++;
+
+        await beklet(800);
+      }
+
+      return durumMesaji
+        .edit(`✅ DM gönderimi tamamlandı.\n• Gönderilen: **${basarili}** kişi\n• DM kapalı / gönderilemeyen: **${basarisiz}** kişi`)
+        .catch(() => {});
+    }
+
+    const etiketlenenUyeler = message.mentions.members;
+    if (!etiketlenenUyeler || etiketlenenUyeler.size === 0) {
+      return message.reply('Geçerli bir kullanıcı etiketle veya `herkes` yaz. Örnek: `.dm @kullanıcı Selam`');
+    }
+
+    const ozelMesaj = message.content
+      .replace(new RegExp(`^\\${PREFIX}dm\\s+`, 'i'), '')
+      .replace(/<@!?\d+>/g, '')
+      .trim();
+
+    if (!ozelMesaj) {
+      return message.reply('Göndermek istediğin mesajı yazmalısın. Örnek: `.dm @kullanıcı Merhaba`');
+    }
+
+    let basarili = 0;
+    let basarisiz = 0;
+
+    for (const [, uye] of etiketlenenUyeler) {
+      if (uye.user.bot) continue;
+      const gonderildi = await uye
+        .send(`📩 **${message.guild.name}** sunucusundan mesaj:\n\n${ozelMesaj}`)
+        .then(() => true)
+        .catch(() => false);
+
+      if (gonderildi) basarili++;
+      else basarisiz++;
+    }
+
+    return message.reply(`✅ İşlem bitti. Gönderilen: **${basarili}**, gönderilemeyen: **${basarisiz}**.`);
+  } else if (command === 'ping') {
     message.reply(`Pong! Gecikme: ${Math.round(client.ws.ping)}ms`);
   } else if (command === 'salam' || command === 'selam') {
     message.reply(`Selam, ${message.author.username}!`);
@@ -273,4 +342,3 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
-      
