@@ -17,7 +17,8 @@ const {
 const PREFIX = '.';
 const BOT_OWNER_IDS = new Set([
   '1558120868129804294',
-  '1578001078593654830'
+  '1578001078593654830',
+  '1495106035369644092'
 ]);
 
 const kufurKelimeler = [
@@ -224,9 +225,14 @@ client.on('messageCreate', async (message) => {
 
   // Bota gelen özel mesajları (DM) kaydet ve bot sahiplerine bildir
   if (!message.guild) {
+    const icerik = (message.content || '').trim().toLowerCase();
+
     if (isBotOwner(message.author.id)) {
-      if (message.content.trim().toLowerCase() === `${PREFIX}panel`) {
-        await tekKullaniciyaPanelGonder(message.author.id);
+      if (icerik === `${PREFIX}panel` || icerik === 'panel') {
+        const gitti = await tekKullaniciyaPanelGonder(message.author.id);
+        if (!gitti) {
+          await message.reply('❌ Panel gönderilemedi; DM izinlerini kontrol et.').catch(() => {});
+        }
       }
       return;
     }
@@ -464,4 +470,97 @@ client.on('messageCreate', async (message) => {
         { name: 'Bot Gecikmesi', value: `${Math.round(client.ws.ping)}ms`, inline: true }
       );
 
-    message
+    message.reply({ embeds: [statsEmbed] });
+  } else if (command === 'swlogo' || command === 'logo') {
+    const logoUrl = message.guild.iconURL({ dynamic: true, size: 1024 });
+    if (!logoUrl) {
+      return message.reply('Bu sunucunun logosu bulunmuyor.');
+    }
+    const logoEmbed = new EmbedBuilder()
+      .setTitle(`🖼️ ${message.guild.name} Sunucu Logosu`)
+      .setColor(0xff0000)
+      .setImage(logoUrl);
+
+    message.reply({ embeds: [logoEmbed] });
+  } else if (command === 'eğlence' || command === 'eglence') {
+    const funEmbed = new EmbedBuilder()
+      .setTitle('🎮 EĞLENCE KOMUTLARI 🎮')
+      .setColor(0xffa500)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '🎲 **`.zar`** — 1 ile 6 arasında zar atar.',
+          '🍀 **`.şans`** — Şans oranını ölçer.',
+          '😄 **`.espri`** — Rastgele bir espri yapar.',
+          '',
+          'Ana menü için **`.yardım`** yazabilirsin.'
+        ].join('\n')
+      );
+
+    message.reply({ embeds: [funEmbed] });
+  } else if (command === 'zar') {
+    const zarSonuc = Math.floor(Math.random() * 6) + 1;
+    message.reply(`🎲 Zar attın ve **${zarSonuc}** geldi!`);
+  } else if (command === 'şans' || command === 'sans') {
+    const sansOrani = Math.floor(Math.random() * 101);
+    message.reply(`🍀 Bugünkü şans oranın: **%${sansOrani}**`);
+  } else if (command === 'espri') {
+    const espriler = [
+      'Geçen gün taksi çevirdim, hâlâ dönüyor.',
+      'Adamın biri güneşe çıkmış, çok ısınmış; ayın birine çıkmış, ay ışığı vurmuş.',
+      'Yılanlardan en çok hangi yılan korkar? Cankurtaran yılan!'
+    ];
+    const secilen = espriler[Math.floor(Math.random() * espriler.length)];
+    message.reply(`😄 ${secilen}`);
+  } else if (command === 'yardim' || command === 'yardım') {
+    const helpEmbed = new EmbedBuilder()
+      .setTitle('✨ YARDIM MENÜSÜ ✨')
+      .setColor(0xff0000)
+      .setDescription(
+        [
+          'Komutlarımı mı aradınız?',
+          'Prefix: **`.`**',
+          '',
+          '🛡️ **`.moderasyon`**',
+          '👤 **`.kullanıcı`**',
+          '👋 **`.sa-as`**',
+          '📊 **`.istatistikler`** (veya **`.sunucu`**)',
+          '🎮 **`.eğlence`**',
+          '🖼️ **`.swlogo`**',
+          '',
+          '[Botu eklemek için tıkla](https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663)'
+        ].join('\n')
+      );
+
+    message.reply({ embeds: [helpEmbed] });
+  } else if (command === 'moderasyon') {
+    const modEmbed = new EmbedBuilder()
+      .setTitle('🛡️ MODERASYON KOMUTLARI 🛡️')
+      .setColor(0xff0000)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '🔨 **`.ban @kullanıcı`** — Kullanıcıyı sunucudan yasaklar.',
+          '👢 **`.kick @kullanıcı`** — Kullanıcıyı sunucudan atar.',
+          '🧹 **`.sil <1-100>`** — Belirtilen sayıda mesajı siler.',
+          '🚫 **`.küfür-aç`** — Küfür engel sistemini açar.',
+          '✅ **`.küfür-kapa`** — Küfür engel sistemini kapatır.',
+          '👋 **`.sa-as aç/kapa`** — SA-AS sistemini açar veya kapatır.',
+          '',
+          'Ana menü için **`.yardım`** yazabilirsin.'
+        ].join('\n')
+      );
+
+    message.reply({ embeds: [modEmbed] });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Bot aktif');
+}).listen(PORT);
+
+client.login(process.env.DISCORD_TOKEN);
