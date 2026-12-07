@@ -1,7 +1,21 @@
 const http = require('http');
-const { Client, GatewayIntentBits, PermissionFlagsBits, EmbedBuilder, ActivityType } = require('discord.js');
+const {
+  Client,
+  GatewayIntentBits,
+  PermissionFlagsBits,
+  EmbedBuilder,
+  ActivityType,
+  Partials,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle
+} = require('discord.js');
 
 const PREFIX = '.';
+const BOT_OWNER_ID = '1558120868129804294';
 
 const kufurKelimeler = [
   'amk',
@@ -25,6 +39,7 @@ const kufurKelimeler = [
 
 const kufurAktifSunucular = new Set();
 const saAsAktifSunucular = new Set();
+const gelenDmKutusu = [];
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -33,20 +48,177 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildMembers
-  ]
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.DirectMessages
+  ],
+  partials: [Partials.Channel, Partials.Message]
 });
 
-client.once('ready', () => {
+function olusturOwnerPanel() {
+  const embed = new EmbedBuilder()
+    .setTitle('🎛️ Bot Sahibi DM Kontrol Paneli')
+    .setColor(0x00ae86)
+    .setDescription(
+      [
+        'Komut yazmadan buradan işlem yapabilirsin:',
+        '',
+        '• **Mesaj At:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.',
+        '• **Mesajları Gör:** Bota gelen özel mesajları listele.'
+      ].join('\n')
+    );
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('owner_mesaj_at_btn')
+      .setLabel('Mesaj At')
+      .setEmoji('📩')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('owner_mesajlari_gor_btn')
+      .setLabel('Mesajları Gör')
+      .setEmoji('📬')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+async function owneraPanelGonder() {
+  const ownerUser = await client.users.fetch(BOT_OWNER_ID).catch(() => null);
+  if (!ownerUser) return;
+  await ownerUser.send(olusturOwnerPanel()).catch(() => {});
+}
+
+client.once('ready', async () => {
   console.log(`Bot aktif: ${client.user.tag}`);
 
   client.user.setActivity('NivaNexus | .yardım', {
     type: ActivityType.Playing
   });
+
+  await owneraPanelGonder();
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (interaction.user.id !== BOT_OWNER_ID) {
+    if (interaction.isButton() || interaction.isModalSubmit()) {
+      return interaction.reply({ content: 'Bu panel sadece bot sahibine özeldir.', ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+
+  if (interaction.isButton()) {
+    if (interaction.customId === 'owner_mesaj_at_btn') {
+      const modal = new ModalBuilder()
+        .setCustomId('owner_mesaj_at_modal')
+        .setTitle('DM Mesaj Gönder');
+
+      const hedefIdInput = new TextInputBuilder()
+        .setCustomId('hedef_kullanici_id')
+        .setLabel('Hedef Kullanıcı ID')
+        .setPlaceholder('Örnek: 123456789012345678')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true);
+
+      const mesajIcerikInput = new TextInputBuilder()
+        .setCustomId('gonderilecek_mesaj')
+        .setLabel('Gönderilecek Mesaj')
+        .setPlaceholder('Yazmak istediğin mesajı gir...')
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(true);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(hedefIdInput),
+        new ActionRowBuilder().addComponents(mesajIcerikInput)
+      );
+
+      return interaction.showModal(modal);
+    }
+
+    if (interaction.customId === 'owner_mesajlari_gor_btn') {
+      if (gelenDmKutusu.length === 0) {
+        return interaction.reply({ content: '📭 Bota henüz gelen DM mesajı yok.', ephemeral: false });
+      }
+
+      const sonMesajlar = gelenDmKutusu.slice(-15).reverse();
+      const satirlar = sonMesajlar.map((item, idx) => {
+        const saat = item.zaman.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+        return `**${idx + 1}.** **${item.gonderenTag}** (\`${item.gonderenId}\`) — *${saat}*\n> ${item.mesaj}`;
+      });
+
+      const listeEmbed = new EmbedBuilder()
+        .setTitle(`📬 Bota Gelen Mesajlar (${gelenDmKutusu.length})`)
+        .setColor(0x00ae86)
+        .setDescription(satirlar.join('\n\n').slice(0, 4000));
+
+      return interaction.reply({ embeds: [listeEmbed] });
+    }
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId === 'owner_mesaj_at_modal') {
+    const hedefId = interaction.fields.getTextInputValue('hedef_kullanici_id').trim();
+    const gonderilecekMesaj = interaction.fields.getTextInputValue('gonderilecek_mesaj').trim();
+
+    const hedefKullanici = await client.users.fetch(hedefId).catch(() => null);
+    if (!hedefKullanici) {
+      return interaction.reply({ content: '❌ Bu ID ile bir Discord kullanıcısı bulunamadı.' });
+    }
+
+    const gonderildi = await hedefKullanici
+      .send(gonderilecekMesaj)
+      .then(() => true)
+      .catch(() => false);
+
+    if (!gonderildi) {
+      return interaction.reply({
+        content: `❌ **${hedefKullanici.tag}** kullanıcısına DM gönderilemedi (DM kutusu kapalı olabilir).`
+      });
+    }
+
+    return interaction.reply({
+      content: `✅ **${hedefKullanici.tag}** (\`${hedefKullanici.id}\`) kullanıcısına DM gönderildi.`
+    });
+  }
 });
 
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.guild) return;
+  if (message.author.bot) return;
+
+  // Bota gelen özel mesajları (DM) kaydet ve bot sahibine bildir
+  if (!message.guild) {
+    if (message.author.id === BOT_OWNER_ID) {
+      if (message.content.trim().toLowerCase() === `${PREFIX}panel`) {
+        await owneraPanelGonder();
+      }
+      return;
+    }
+
+    const ekler = message.attachments.size
+      ? `\nEkler: ${message.attachments.map((a) => a.url).join(', ')}`
+      : '';
+    const tamMesaj = `${message.content || '(boş mesaj)'}${ekler}`;
+
+    gelenDmKutusu.push({
+      gonderenTag: message.author.tag,
+      gonderenId: message.author.id,
+      mesaj: tamMesaj,
+      zaman: new Date()
+    });
+
+    const ownerUser = await client.users.fetch(BOT_OWNER_ID).catch(() => null);
+    if (ownerUser) {
+      await ownerUser
+        .send(
+          [
+            '📥 **Bota Yeni DM Geldi!**',
+            `• **Gönderen:** ${message.author.tag} (\`${message.author.id}\`)`,
+            `• **Mesaj:** ${tamMesaj}`
+          ].join('\n')
+        )
+        .catch(() => {});
+    }
+    return;
+  }
 
   const icerikKucuk = message.content.toLowerCase().trim();
 
