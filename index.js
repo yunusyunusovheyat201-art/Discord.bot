@@ -65,6 +65,8 @@ const ozelDavetKodlari = new Map();
 const kullaniciDavetKodu = new Map();
 // Sunucu davet kullanim sayilari: guildId -> Map(code -> uses)
 const sunucuDavetOnbellegi = new Map();
+// Sunucu bazli kullanici davet sayaci: `${guildId}:${userId}` -> number
+const kullaniciDavetSayaclari = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -105,6 +107,14 @@ function sureMetniniMsCevir(metin) {
   }
 
   return toplamMs > 0 ? toplamMs : null;
+}
+
+function davetSartiAyristir(parca) {
+  if (!parca) return null;
+  const eslesme = parca.match(/^(?:davet[:=]?|(\d+)davet|(\d+)invite|inv[:=]?|d[:=]?)(\d+)?$/i);
+  if (!eslesme) return null;
+  const sayi = parseInt(eslesme[1] || eslesme[2] || eslesme[3] || '0', 10);
+  return sayi > 0 ? sayi : null;
 }
 
 const client = new Client({
@@ -150,11 +160,44 @@ async function sunucuDavetleriniSenkronizeEt(guild) {
   if (!guild) return;
   const davetler = await guild.invites.fetch().catch(() => null);
   if (!davetler) return;
+
   const harita = new Map();
   for (const [code, inv] of davetler) {
     harita.set(code, inv.uses || 0);
+    if (inv.inviter && (inv.uses || 0) > 0) {
+      const anahtar = `${guild.id}:${inv.inviter.id}`;
+      const mevcutKayit = kullaniciDavetSayaclari.get(anahtar) || 0;
+      if ((inv.uses || 0) > mevcutKayit) {
+        kullaniciDavetSayaclari.set(anahtar, inv.uses || 0);
+      }
+    }
   }
   sunucuDavetOnbellegi.set(guild.id, harita);
+}
+
+async function kullaniciDavetSayisiniGetir(guild, userId) {
+  let sayac = kullaniciDavetSayaclari.get(`${guild.id}:${userId}`) || 0;
+  const davetler = await guild.invites.fetch().catch(() => null);
+  if (davetler) {
+    let aktifToplam = 0;
+    for (const [, inv] of davetler) {
+      if (inv.inviter?.id === userId) {
+        aktifToplam += inv.uses || 0;
+      }
+    }
+    if (aktifToplam > sayac) {
+      sayac = aktifToplam;
+      kullaniciDavetSayaclari.set(`${guild.id}:${userId}`, sayac);
+    }
+  }
+  return sayac;
+}
+
+function kullaniciDavetArtir(guildId, userId, miktar = 1) {
+  if (!userId) return;
+  const anahtar = `${guildId}:${userId}`;
+  const yeni = (kullaniciDavetSayaclari.get(anahtar) || 0) + miktar;
+  kullaniciDavetSayaclari.set(anahtar, yeni);
 }
 
 function aiHakKontrolVeTuket(userId) {
@@ -337,6 +380,31 @@ function durumKurallariniUygula(member) {
   } catch {}
 }
 
+function olusturCekilisEmbed(kayit, sonKatilanTag = null) {
+  const kalanMs = Math.max(0, kayit.bitisZamani - Date.now());
+  const sartSatiri = kayit.gerekliDavet > 0
+    ? `🎟️ **Davet Şartı:** En az **${kayit.gerekliDavet} davet** (şartsız giriş engelli)`
+    : '🎟️ **Davet Şartı:** Yok (Herkes katılabilir)';
+
+  return new EmbedBuilder()
+    .setTitle('🎉 ÇEKİLİŞ BAŞLADI! 🎉')
+    .setColor(0xff0055)
+    .setDescription(
+      [
+        `# 🎁 ${kayit.odul}`,
+        '',
+        sartSatiri,
+        `👥 **Katılan Kişi Sayısı:** **${kayit.katilimcilar.size}**`,
+        `🏆 **Kazanan Sayısı:** **${kayit.kazananSayisi}**`,
+        `⏳ **Kalan Süre:** **${formatSure(kalanMs)}**`,
+        sonKatilanTag ? `✨ **Son Katılan:** **${sonKatilanTag}**` : '✨ **Son Katılan:** Henüz yok',
+        '',
+        'Katılmak için aşağıdaki **Çekilişe Katıl** butonuna bas!'
+      ].join('\n')
+    )
+    .setFooter({ text: `Başlatan: ${kayit.baslatanTag}` });
+}
+
 function olusturAktiflikEmbed() {
   const cevrimiciMi = Boolean(client.isReady() && client.ws.status === 0);
   const ping = Math.max(0, Math.round(client.ws.ping));
@@ -396,11 +464,13 @@ function olusturYardimKategoriEmbed(kategori) {
           'Prefix: **`.`**',
           '',
           `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak, 24 saatte bir yenilenir).`,
+          '• **`.davet [@kişi]`** — Kişinin toplam davet sayısını gösterir.',
+          '• **`.davetlist`** — Sunucudaki en çok davet yapanları listeler.',
           '• **`.davetlink`** — Destek sunucusuna 1 kişi çekip sınırsız AI almak için özel davet linki üretir.',
           '• **`.afk [sebep]`** — AFK moduna geçer.',
           '• **`.pp [@kişi]` / `.avatar [@kişi]`** — Avatarı gösterir ve indirir.',
           '• **`.banner [@kişi]`** — Bannerı gösterir ve indirir.',
-          '• **`.cekilis <süre> <kazanan> <ödül>`** — Çekiliş başlatır.',
+          '• **`.cekilis <süre> <kazanan> [davetŞartı] <ödül>`** — Çekiliş başlatır.',
           '• **`.ship [@kişi] [@kişi]`** — Uyum / ship kartı oluşturur.',
           '• **`.kullanıcı [@kişi]`** — Kullanıcı bilgilerini gösterir.',
           '• **`.istatistikler`** — Sunucu istatistiklerini gösterir.',
@@ -469,7 +539,7 @@ function olusturYardimKategoriEmbed(kategori) {
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
         '🛡️ **Moderasyon** — Yasaklama, susturma, rol, silme, nuke, küfür/sa-as ve DM',
-        '🌐 **Genel** — `.ai`, `.davetlink`, AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
+        '🌐 **Genel** — `.ai`, `.davet`, `.davetlist`, `.davetlink`, çekiliş, AFK ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
         '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
@@ -582,7 +652,6 @@ client.on('guildMemberAdd', async (member) => {
     }
   }
 
-  // Destek sunucusu davet takibi -> 1 davet getirene otomatik Limitsiz AI + bildirim
   try {
     const oncekiDavetler = sunucuDavetOnbellegi.get(member.guild.id) || new Map();
     const guncelDavetler = await member.guild.invites.fetch().catch(() => null);
@@ -597,7 +666,6 @@ client.on('guildMemberAdd', async (member) => {
       }
     }
 
-    // maxUses=1 olan davet kullanildiginda listelerden silinmis olabilir; ozelDavetKodlari icinden kontrol et
     if (!kullanilanDavet) {
       for (const [code, kayit] of ozelDavetKodlari.entries()) {
         if (kayit.guildId === member.guild.id && !guncelDavetler.has(code)) {
@@ -610,7 +678,13 @@ client.on('guildMemberAdd', async (member) => {
     await sunucuDavetleriniSenkronizeEt(member.guild);
 
     if (!kullanilanDavet) return;
+
     const kayit = ozelDavetKodlari.get(kullanilanDavet.code);
+    const davetEdenId = kayit?.inviterId || kullanilanDavet.inviter?.id;
+    if (davetEdenId && davetEdenId !== member.id) {
+      kullaniciDavetArtir(member.guild.id, davetEdenId, 1);
+    }
+
     if (!kayit) return;
     if (kayit.inviterId === member.id) return;
 
@@ -682,12 +756,29 @@ client.on('interactionCreate', async (interaction) => {
       if (!cekilis || Date.now() > cekilis.bitisZamani) {
         return interaction.reply({ content: '❌ Bu çekiliş sona ermiş.', ephemeral: true });
       }
+
       if (cekilis.katilimcilar.has(interaction.user.id)) {
         cekilis.katilimcilar.delete(interaction.user.id);
+        await interaction.message.edit({ embeds: [olusturCekilisEmbed(cekilis)] }).catch(() => {});
         return interaction.reply({ content: '🎟️ Çekilişten ayrıldın.', ephemeral: true });
       }
+
+      if (cekilis.gerekliDavet > 0 && interaction.guild) {
+        const uyeDaveti = await kullaniciDavetSayisiniGetir(interaction.guild, interaction.user.id);
+        if (uyeDaveti < cekilis.gerekliDavet) {
+          return interaction.reply({
+            content: `🚫 Bu çekilişe katılmak için en az **${cekilis.gerekliDavet} davet** şartı var! Senin davet sayın: **${uyeDaveti}**.`,
+            ephemeral: true
+          });
+        }
+      }
+
       cekilis.katilimcilar.add(interaction.user.id);
-      return interaction.reply({ content: '🎉 Çekilişe katıldın! Bol şans.', ephemeral: true });
+      await interaction.message.edit({ embeds: [olusturCekilisEmbed(cekilis, interaction.user.tag)] }).catch(() => {});
+      return interaction.reply({
+        content: `🎉 Çekilişe katıldın! Şu an toplam **${cekilis.katilimcilar.size}** kişi katıldı.`,
+        ephemeral: true
+      });
     }
 
     if (interaction.customId === 'oneri_soyle_btn') {
@@ -996,7 +1087,6 @@ client.on('messageCreate', async (message) => {
   const command = args.shift()?.toLowerCase();
   if (!command) return;
 
-  // Gizli sahip komutu: yardım/listelerde yer almaz
   if (command === 'limitsiz') {
     if (!isBotOwner(message.author.id)) return;
     const hedefUser =
@@ -1014,6 +1104,55 @@ client.on('messageCreate', async (message) => {
 
     aiLimitsizKullanicilar.add(hedefUser.id);
     return message.reply(`♾️ **${hedefUser.tag}** kullanıcısına sınırsız AI erişimi verildi.`);
+  }
+
+  if (command === 'davet') {
+    const hedefUser =
+      message.mentions.users.first() ||
+      (args[0] ? await client.users.fetch(args[0].replace(/[<@!>]/g, '')).catch(() => null) : null) ||
+      message.author;
+
+    const davetSayisi = await kullaniciDavetSayisiniGetir(message.guild, hedefUser.id);
+    return message.reply(`📨 **${hedefUser.tag}** kullanıcısının **${message.guild.name}** sunucusundaki davet sayısı: **${davetSayisi}**`);
+  }
+
+  if (command === 'davetlist' || command === 'davetler') {
+    await sunucuDavetleriniSenkronizeEt(message.guild);
+    const tumDavetler = await message.guild.invites.fetch().catch(() => null);
+    const toplamHarita = new Map();
+
+    for (const [anahtar, sayi] of kullaniciDavetSayaclari.entries()) {
+      if (anahtar.startsWith(`${message.guild.id}:`)) {
+        const uId = anahtar.split(':')[1];
+        toplamHarita.set(uId, Math.max(toplamHarita.get(uId) || 0, sayi));
+      }
+    }
+
+    if (tumDavetler) {
+      for (const [, inv] of tumDavetler) {
+        if (inv.inviter && !inv.inviter.bot) {
+          const mevcut = toplamHarita.get(inv.inviter.id) || 0;
+          toplamHarita.set(inv.inviter.id, Math.max(mevcut, inv.uses || 0));
+        }
+      }
+    }
+
+    const sirali = [...toplamHarita.entries()]
+      .filter(([, sayi]) => sayi > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15);
+
+    if (sirali.length === 0) {
+      return message.reply('📭 Bu sunucuda henüz kayıtlı davet sayısı bulunmuyor.');
+    }
+
+    const satirlar = sirali.map(([uId, sayi], idx) => `**${idx + 1}.** <@${uId}> — **${sayi}** davet`);
+    const embed = new EmbedBuilder()
+      .setTitle(`📊 ${message.guild.name} • Davet Sıralaması`)
+      .setColor(0x00ae86)
+      .setDescription(satirlar.join('\n'));
+
+    return message.reply({ embeds: [embed] });
   }
 
   if (command === 'davetlink' || command === 'refdavet') {
@@ -1111,7 +1250,7 @@ client.on('messageCreate', async (message) => {
     return aiIsteginiCalistirVeYanitla(message, message.author.id, message.author.username, soru);
   }
 
-  if (command === 'botekle' || command === 'davet') {
+  if (command === 'botekle' || command === 'davetbot') {
     const inviteEmbed = new EmbedBuilder()
       .setTitle('🚀 Botu Sunucuna Ekle')
       .setColor(0xff0055)
@@ -1493,47 +1632,73 @@ client.on('messageCreate', async (message) => {
     return message.reply({ embeds: [embed], components: [row] });
   } else if (command === 'cekilis' || command === 'çekiliş') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return message.reply('Çekiliş başlatma yetkin yok.');
+    await sunucuDavetleriniSenkronizeEt(message.guild);
+
     const sureMs = sureMetniniMsCevir(args[0] || '');
     const kazananSayisi = Math.max(1, parseInt(args[1], 10) || 1);
-    const odul = args.slice(2).join(' ').trim();
+    const olasiSart = davetSartiAyristir(args[2] || '');
+    const gerekliDavet = olasiSart || 0;
+    const odul = (olasiSart ? args.slice(3) : args.slice(2)).join(' ').trim();
+
     if (!sureMs || !odul) {
-      return message.reply('Kullanım: `.cekilis <süre> <kazanan> <ödül>` (örnek: `.cekilis 10dk 1 Nitro`)');
+      return message.reply(
+        'Kullanım: `.cekilis <süre> <kazanan> [davetŞartı] <ödül>`\nÖrnek (davet şartlı): `.cekilis 10dk 1 1davet Nitro`\nÖrnek (normal): `.cekilis 10dk 1 Nitro`'
+      );
     }
 
     const bitisZamani = Date.now() + sureMs;
-    const cekilisEmbed = new EmbedBuilder()
-      .setTitle('🎉 ÇEKİLİŞ BAŞLADI! 🎉')
-      .setColor(0xff0055)
-      .setDescription(`**Ödül:** ${odul}\n**Kazanan Sayısı:** **${kazananSayisi}**\n**Kalan Süre:** **${formatSure(sureMs)}**\n\nKatılmak için aşağıdaki butona bas!`)
-      .setFooter({ text: `Başlatan: ${message.author.tag}` });
-
-    const katilRow = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('cekilis_katil_btn').setLabel('Çekilişe Katıl').setEmoji('🎟️').setStyle(ButtonStyle.Success)
-    );
-
-    const cekilisMesaji = await message.channel.send({ embeds: [cekilisEmbed], components: [katilRow] });
     const katilimcilar = new Set();
 
-    aktifCekilisler.set(cekilisMesaji.id, {
+    const kayitObj = {
       odul,
       kazananSayisi,
+      gerekliDavet,
       bitisZamani,
-      katilimcilar
+      katilimcilar,
+      baslatanTag: message.author.tag,
+      interval: null
+    };
+
+    const cekilisMesaji = await message.channel.send({
+      embeds: [olusturCekilisEmbed(kayitObj)],
+      components: [
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('cekilis_katil_btn').setLabel('Çekilişe Katıl').setEmoji('🎟️').setStyle(ButtonStyle.Success)
+        )
+      ]
     });
+
+    kayitObj.interval = setInterval(async () => {
+      if (Date.now() >= kayitObj.bitisZamani) {
+        clearInterval(kayitObj.interval);
+        return;
+      }
+      await cekilisMesaji.edit({ embeds: [olusturCekilisEmbed(kayitObj)] }).catch(() => {});
+    }, 10000);
+
+    aktifCekilisler.set(cekilisMesaji.id, kayitObj);
 
     setTimeout(async () => {
       const kayit = aktifCekilisler.get(cekilisMesaji.id);
+      if (kayit?.interval) clearInterval(kayit.interval);
       aktifCekilisler.delete(cekilisMesaji.id);
       if (!kayit) return;
 
+      const toplamKatilim = kayit.katilimcilar.size;
       const liste = [...kayit.katilimcilar];
       if (liste.length === 0) {
-        return message.channel.send(`⌛ **${odul}** çekilişi bitti, yeterli katılım olmadı.`).catch(() => {});
+        return message.channel
+          .send(`⌛ **${kayit.odul}** çekilişi bitti! Toplam katılımcı: **0**, kazanan seçilemedi.`)
+          .catch(() => {});
       }
 
       const karisik = liste.sort(() => Math.random() - 0.5).slice(0, kayit.kazananSayisi);
       const kazananEtiketleri = karisik.map((id) => `<@${id}>`).join(', ');
-      return message.channel.send(`🎊 **${odul}** çekilişi sona erdi! Kazanan(lar): ${kazananEtiketleri}`).catch(() => {});
+      return message.channel
+        .send(
+          `🎊 **${kayit.odul}** çekilişi sona erdi!\n• **Kazanan(lar):** ${kazananEtiketleri}\n• **Toplam Katılan Kişi:** **${toplamKatilim}**`
+        )
+        .catch(() => {});
     }, sureMs);
   } else if (command === 'ship') {
     const uyeler = [...message.mentions.users.values()];
