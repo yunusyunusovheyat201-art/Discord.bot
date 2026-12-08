@@ -36,6 +36,7 @@ const saAsAktifSunucular = new Set();
 const gelenDmKutusu = [];
 const onerilerListesi = [];
 const sikayetlerListesi = [];
+const aktifSayiOyunlari = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -62,7 +63,7 @@ function isBotOwner(userId) {
   return BOT_OWNER_IDS.has(userId);
 }
 
-function olusturAktivlikEmbed() {
+function olusturAktiflikEmbed() {
   const cevrimiciMi = Boolean(client.isReady() && client.ws.status === 0);
   const ping = Math.max(0, Math.round(client.ws.ping));
   const calismaSuresi = formatSure(client.uptime || 0);
@@ -73,13 +74,13 @@ function olusturAktivlikEmbed() {
   });
 
   return new EmbedBuilder()
-    .setTitle('⚡ CANLI BOT AKTİVLİK DURUMU')
+    .setTitle('⚡ CANLI BOT AKTİFLİK DURUMU')
     .setColor(cevrimiciMi ? 0x00ff88 : 0xff0000)
     .setDescription(
       [
-        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktiv)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
+        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktif)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
         `📡 **Ping / Gecikme:** **${ping} ms**`,
-        `⏱️ **Aktiv Kalma Süresi:** **${calismaSuresi}**`,
+        `⏱️ **Aktif Kalma Süresi:** **${calismaSuresi}**`,
         `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`,
         `🌐 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
       ].join('\n')
@@ -138,7 +139,7 @@ async function ownerlaraBildirimGonder(icerik) {
 }
 
 client.once('ready', async () => {
-  console.log(`Bot aktiv: ${client.user.tag}`);
+  console.log(`Bot aktif: ${client.user.tag}`);
   client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
   await ownerlaraPanelGonder();
 });
@@ -323,6 +324,7 @@ client.on('interactionCreate', async (interaction) => {
     return interaction.reply({ content: `✅ **${hedefKullanici.tag}** (\`${hedefKullanici.id}\`) kullanıcısına DM gönderildi.` });
   }
 });
+
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
@@ -345,6 +347,38 @@ client.on('messageCreate', async (message) => {
   }
 
   const icerikKucuk = message.content.toLowerCase().trim();
+
+  // Aktif sayı tutma oyunu varsa ve kullanıcı sayı yazdıysa tahmin olarak işle
+  const oyunAnahtari = `${message.guild.id}:${message.author.id}`;
+  const mevcutOyun = aktifSayiOyunlari.get(oyunAnahtari);
+  if (mevcutOyun && mevcutOyun.channelId === message.channel.id && !icerikKucuk.startsWith(PREFIX)) {
+    if (/^\d+$/.test(icerikKucuk)) {
+      const tahmin = parseInt(icerikKucuk, 10);
+      mevcutOyun.kalanHak -= 1;
+
+      if (tahmin === mevcutOyun.hedefSayi) {
+        clearTimeout(mevcutOyun.timeout);
+        aktifSayiOyunlari.delete(oyunAnahtari);
+        return message.reply(
+          `🎉 **Tebrikler ${message.author.username}!** Tuttuğum sayı **${mevcutOyun.hedefSayi}** idi ve **kazandın**!`
+        );
+      }
+
+      if (mevcutOyun.kalanHak <= 0) {
+        const dogruSayi = mevcutOyun.hedefSayi;
+        clearTimeout(mevcutOyun.timeout);
+        aktifSayiOyunlari.delete(oyunAnahtari);
+        return message.reply(
+          `❌ **3 tahmin hakkın da bitti!** Tuttuğum sayı **${dogruSayi}** idi. Tekrar oynamak için \`.sayıtut\` yazabilirsin.`
+        );
+      }
+
+      const yonlendirme = tahmin < mevcutOyun.hedefSayi ? '📈 Daha **büyük** bir sayı dene!' : '📉 Daha **küçük** bir sayı dene!';
+      return message.reply(
+        `❌ Yanlış tahmin! ${yonlendirme} Kalan tahmin hakkın: **${mevcutOyun.kalanHak}**`
+      );
+    }
+  }
 
   if (
     kufurAktifSunucular.has(message.guild.id) &&
@@ -403,8 +437,8 @@ client.on('messageCreate', async (message) => {
     return message.reply({ embeds: [inviteEmbed], components: [inviteRow] });
   }
 
-  if (command === 'aktivlik' || command === 'aktiv' || command === 'canli') {
-    const canliMesaj = await message.channel.send({ embeds: [olusturAktivlikEmbed()] }).catch(() => null);
+  if (command === 'aktiflik' || command === 'canli') {
+    const canliMesaj = await message.channel.send({ embeds: [olusturAktiflikEmbed()] }).catch(() => null);
     if (!canliMesaj) return;
 
     let sayac = 0;
@@ -414,7 +448,7 @@ client.on('messageCreate', async (message) => {
         clearInterval(interval);
         return;
       }
-      await canliMesaj.edit({ embeds: [olusturAktivlikEmbed()] }).catch(() => {
+      await canliMesaj.edit({ embeds: [olusturAktiflikEmbed()] }).catch(() => {
         clearInterval(interval);
       });
     }, 3000);
@@ -443,8 +477,8 @@ client.on('messageCreate', async (message) => {
       .setColor(0x00ae86)
       .setDescription(
         [
-          `🌐 **Aktiv Sunucu Sayısı:** **${toplamSunucu}**`,
-          `🏆 **En Çok Üyeli / Aktiv Tutulan Sunucu:** ${enCokSatir}`,
+          `🌐 **Aktif Sunucu Sayısı:** **${toplamSunucu}**`,
+          `🏆 **En Çok Üyeli / Aktif Tutulan Sunucu:** ${enCokSatir}`,
           `🔗 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
         ].join('\n')
       );
@@ -637,11 +671,52 @@ client.on('messageCreate', async (message) => {
     if (!logoUrl) return message.reply('Bu sunucunun logosu bulunmuyor.');
     const logoEmbed = new EmbedBuilder().setTitle(`🖼️ ${message.guild.name} Sunucu Logosu`).setColor(0xff0000).setImage(logoUrl);
     message.reply({ embeds: [logoEmbed] });
+  } else if (command === 'sayıtut' || command === 'sayitut') {
+    const oyunAnahtari = `${message.guild.id}:${message.author.id}`;
+    if (aktifSayiOyunlari.has(oyunAnahtari)) {
+      return message.reply('🎲 Zaten devam eden bir sayı tutma oyunun var! Sohbete **1 ile 20** arasında bir sayı yazarak tahmin edebilirsin.');
+    }
+
+    const min = 1;
+    const max = 20;
+    const hedefSayi = Math.floor(Math.random() * (max - min + 1)) + min;
+
+    const timeout = setTimeout(() => {
+      const bitenOyun = aktifSayiOyunlari.get(oyunAnahtari);
+      if (bitenOyun) {
+        aktifSayiOyunlari.delete(oyunAnahtari);
+        message.channel
+          .send(`⌛ ${message.author}, sayı tutma oyununun süresi doldu! Tuttuğum sayı **${bitenOyun.hedefSayi}** idi.`)
+          .catch(() => {});
+      }
+    }, 60000);
+
+    aktifSayiOyunlari.set(oyunAnahtari, {
+      channelId: message.channel.id,
+      hedefSayi,
+      kalanHak: 3,
+      timeout
+    });
+
+    return message.reply(
+      `🎯 **${min} ile ${max}** arasında bir sayı tuttum! Bulmak için **3** tahmin hakkın var. Sohbete doğrudan sayıyı yazabilirsin.`
+    );
   } else if (command === 'eğlence' || command === 'eglence') {
     const funEmbed = new EmbedBuilder()
       .setTitle('🎮 EĞLENCE KOMUTLARI 🎮')
       .setColor(0xffa500)
-      .setDescription('Prefix: **`.`**\n\n🎲 **`.zar`**\n🍀 **`.şans`**\n😄 **`.espri`**\n\nAna menü için **`.yardım`** yazabilirsin.');
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '🎲 **`.zar`** — 1 ile 6 arası zar atar.',
+          '🍀 **`.şans`** — Rastgele şans oranı gösterir.',
+          '😄 **`.espri`** — Rastgele espri paylaşır.',
+          '🎯 **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
+          '',
+          'Ana menü için **`.yardım`** yazabilirsin.'
+        ].join('\n')
+      );
     message.reply({ embeds: [funEmbed] });
   } else if (command === 'zar') {
     message.reply(`🎲 Zar attın ve **${Math.floor(Math.random() * 6) + 1}** geldi!`);
@@ -655,7 +730,36 @@ client.on('messageCreate', async (message) => {
       .setTitle('✨ YARDIM MENÜSÜ ✨')
       .setColor(0xff0000)
       .setDescription(
-        `Komutlarımı mı aradınız?\nPrefix: **\`.\`**\n\n🛡️ **\`.moderasyon\`**\n👤 **\`.kullanıcı\`**\n👋 **\`.sa-as\`**\n📊 **\`.istatistikler\`**\n🎮 **\`.eğlence\`**\n🖼️ **\`.swlogo\`**\n📊 **\`.hizmetler\`**\n📋 **\`.hizmetlersw\`**\n🚀 **\`.botekle\`**\n📡 **\`.aktivlik\`**\n\n[Botu eklemek için tıklayın](${BOT_INVITE_URL})\n🌐 [Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})`
+        [
+          'Komut kategorileri ve görevleri aşağıdadır.',
+          'Prefix: **`.`**',
+          '',
+          '🛡️ **Moderasyon Komutları** (Sunucu & üye yönetimi):',
+          '• **`.ban @kullanıcı`** — Kullanıcıyı yasaklar.',
+          '• **`.kick @kullanıcı`** — Kullanıcıyı sunucudan atar.',
+          '• **`.sil <1-100>`** — Toplu mesaj siler.',
+          '• **`.küfür-aç` / `.küfür-kapa`** — Küfür engelini açar/kapatır.',
+          '• **`.sa-as aç/kapa`** — Selam yanıt sistemini ayarlar.',
+          '',
+          '👤 **Bilgi & Sunucu Komutları**:',
+          '• **`.kullanıcı`** — Kullanıcı bilgilerini gösterir.',
+          '• **`.istatistikler`** — Sunucu istatistiklerini listeler.',
+          '• **`.swlogo`** — Sunucu logosunu gösterir.',
+          '',
+          '🎮 **Eğlence Komutları** (Oyun ve eğlence):',
+          '• **`.eğlence`** — Eğlence komutlarını gösterir.',
+          '• **`.sayıtut`** — 3 tahmin haklı sayı tutma oyunu başlatır.',
+          '• **`.zar`**, **`.şans`**, **`.espri`** — Zar, şans oranı ve espri.',
+          '',
+          '📊 **Hizmet & Bot Durum Komutları**:',
+          '• **`.hizmetler`** — Kaç sunucuda ve en çok hangi sunucuda aktif olduğunu gösterir.',
+          '• **`.hizmetlersw`** — Botun bulunduğu sunucuları listeler.',
+          '• **`.aktiflik`** — Canlı aktiflik ve ping durumunu gösterir.',
+          '• **`.botekle`** — Davet ve site bağlantılarını verir.',
+          '',
+          `🔗 [Botu eklemek için tıklayın](${BOT_INVITE_URL})`,
+          `🌐 [Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})`
+        ].join('\n')
       );
     message.reply({ embeds: [helpEmbed] });
   } else if (command === 'moderasyon') {
@@ -670,7 +774,7 @@ client.on('messageCreate', async (message) => {
 const PORT = process.env.PORT || 3000;
 http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Bot aktiv');
+  res.end('Bot aktif');
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
