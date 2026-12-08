@@ -18,6 +18,8 @@ const {
 const PREFIX = '.';
 const WEBSITE_URL = 'https://nivanexus.vercel.app';
 const SUPPORT_SERVER_URL = 'https://discord.gg/y7eXXWFmxb';
+const SUPPORT_SERVER_INVITE_CODE = 'y7eXXWFmxb';
+const LIMITSIZ_BILDIRIM_KANAL_ID = '1579516055838261359';
 const BOT_INVITE_URL =
   'https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663';
 const BOT_OWNER_IDS = new Set([
@@ -56,6 +58,13 @@ const aktifSayiOyunlari = new Map();
 const aiKullanimKayitlari = new Map();
 const aiLimitsizKullanicilar = new Set();
 const bekleyenAiIstekleri = new Map();
+
+// Referans davet takibi: code -> { inviterId, inviterTag, guildId, url }
+const ozelDavetKodlari = new Map();
+// Kullanici bazli aktif davet kodu: userId -> code
+const kullaniciDavetKodu = new Map();
+// Sunucu davet kullanim sayilari: guildId -> Map(code -> uses)
+const sunucuDavetOnbellegi = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -105,7 +114,8 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.DirectMessages,
-    GatewayIntentBits.GuildPresences
+    GatewayIntentBits.GuildPresences,
+    GatewayIntentBits.GuildInvites
   ],
   partials: [Partials.Channel, Partials.Message]
 });
@@ -116,6 +126,35 @@ function isBotOwner(userId) {
 
 function hasUnlimitedAi(userId) {
   return isBotOwner(userId) || aiLimitsizKullanicilar.has(userId);
+}
+
+async function destekSunucusunuBul() {
+  const bildirimKanali =
+    client.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
+    (await client.channels.fetch(LIMITSIZ_BILDIRIM_KANAL_ID).catch(() => null));
+
+  if (bildirimKanali && bildirimKanali.guild) {
+    return bildirimKanali.guild;
+  }
+
+  const davetBilgi = await client.fetchInvite(SUPPORT_SERVER_INVITE_CODE).catch(() => null);
+  if (davetBilgi && davetBilgi.guild) {
+    const guild = client.guilds.cache.get(davetBilgi.guild.id);
+    if (guild) return guild;
+  }
+
+  return client.guilds.cache.first() || null;
+}
+
+async function sunucuDavetleriniSenkronizeEt(guild) {
+  if (!guild) return;
+  const davetler = await guild.invites.fetch().catch(() => null);
+  if (!davetler) return;
+  const harita = new Map();
+  for (const [code, inv] of davetler) {
+    harita.set(code, inv.uses || 0);
+  }
+  sunucuDavetOnbellegi.set(guild.id, harita);
 }
 
 function aiHakKontrolVeTuket(userId) {
@@ -229,7 +268,7 @@ async function aiCevapUret(soru, kullaniciAdi) {
       try {
         const sonuc = await tekModelIstegi(model, soru, kullaniciAdi);
         if (sonuc.ok) {
-          return sonuc.metin.length > 1750 ? `${sonuc.metin.slice(0, 1747)}...` : sonuc.metin;
+          return sonuc.metin.length > 1700 ? `${sonuc.metin.slice(0, 1697)}...` : sonuc.metin;
         }
         sonHata = sonuc.hata;
         if (sonuc.yogunluk && deneme === 0) {
@@ -255,7 +294,7 @@ async function aiIsteginiCalistirVeYanitla(hedefMesaj, userId, kullaniciAdi, sor
   const durum = aiHakKontrolVeTuket(userId);
   if (!durum.izinVar) {
     return hedefMesaj.reply(
-      `🚫 **Günlük AI limitin doldu** (günlük **${AI_GUNLUK_LIMIT}** hak).\nLimitsiz AI için bot yöneticileriyle konuşabilir veya destek sunucumuza katılabilirsin: ${SUPPORT_SERVER_URL}`
+      `🚫 **Limitiniz doldu!** Sınırsız limit için lütfen destek sunucusuna **1 davet** yapın.\n• **Destek Sunucusu:** ${SUPPORT_SERVER_URL}\n• **Kişisel Davet Linki Almak İçin:** \`.davetlink\`\n-# Not: Limitler 24 saatte bir yenilenir.`
     );
   }
 
@@ -263,13 +302,13 @@ async function aiIsteginiCalistirVeYanitla(hedefMesaj, userId, kullaniciAdi, sor
   const yanit = await aiCevapUret(soru, kullaniciAdi);
 
   if (durum.limitsiz) {
-    return hedefMesaj.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI`);
+    return hedefMesaj.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI • Limitler 24 saatte bir yenilenir.`);
   }
 
   const limitNotu =
     durum.kalanHak === 0
-      ? `\n-# Kalan günlük hak: 0 • Limitsiz AI için bot yöneticileriyle konuş veya destek sunucusuna katıl: ${SUPPORT_SERVER_URL}`
-      : `\n-# Kalan günlük AI hakkın: ${durum.kalanHak}/${AI_GUNLUK_LIMIT}`;
+      ? `\n-# Kalan günlük hak: 0 • Limitler 24 saatte bir yenilenir. Sınırsız limit için destek sunucusuna 1 davet yapın: ${SUPPORT_SERVER_URL}`
+      : `\n-# Kalan günlük AI hakkın: ${durum.kalanHak}/${AI_GUNLUK_LIMIT} • Limitler 24 saatte bir yenilenir.`;
 
   return hedefMesaj.reply(`🤖 ${yanit}${limitNotu}`);
 }
@@ -356,7 +395,8 @@ function olusturYardimKategoriEmbed(kategori) {
         [
           'Prefix: **`.`**',
           '',
-          `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak).`,
+          `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak, 24 saatte bir yenilenir).`,
+          '• **`.davetlink`** — Destek sunucusuna 1 kişi çekip sınırsız AI almak için özel davet linki üretir.',
           '• **`.afk [sebep]`** — AFK moduna geçer.',
           '• **`.pp [@kişi]` / `.avatar [@kişi]`** — Avatarı gösterir ve indirir.',
           '• **`.banner [@kişi]`** — Bannerı gösterir ve indirir.',
@@ -429,7 +469,7 @@ function olusturYardimKategoriEmbed(kategori) {
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
         '🛡️ **Moderasyon** — Yasaklama, susturma, rol, silme, nuke, küfür/sa-as ve DM',
-        '🌐 **Genel** — `.ai`, AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
+        '🌐 **Genel** — `.ai`, `.davetlink`, AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
         '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
@@ -508,7 +548,22 @@ async function ownerlaraBildirimGonder(icerik) {
 client.once('ready', async () => {
   console.log(`Bot aktif: ${client.user.tag}`);
   client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
+  for (const [, guild] of client.guilds.cache) {
+    await sunucuDavetleriniSenkronizeEt(guild);
+  }
   await ownerlaraPanelGonder();
+});
+
+client.on('inviteCreate', async (invite) => {
+  if (invite.guild) {
+    await sunucuDavetleriniSenkronizeEt(invite.guild);
+  }
+});
+
+client.on('inviteDelete', async (invite) => {
+  if (invite.guild) {
+    await sunucuDavetleriniSenkronizeEt(invite.guild);
+  }
 });
 
 client.on('presenceUpdate', (_oldPresence, newPresence) => {
@@ -517,7 +572,7 @@ client.on('presenceUpdate', (_oldPresence, newPresence) => {
   }
 });
 
-client.on('guildMemberAdd', (member) => {
+client.on('guildMemberAdd', async (member) => {
   const tagBilgi = tagAyarlari.get(member.guild.id);
   if (tagBilgi && tagBilgi.tag && tagBilgi.roleId) {
     const gorunenAd = `${member.user.globalName || ''} ${member.user.username || ''} ${member.displayName || ''}`;
@@ -526,6 +581,64 @@ client.on('guildMemberAdd', (member) => {
       if (rol) member.roles.add(rol).catch(() => {});
     }
   }
+
+  // Destek sunucusu davet takibi -> 1 davet getirene otomatik Limitsiz AI + bildirim
+  try {
+    const oncekiDavetler = sunucuDavetOnbellegi.get(member.guild.id) || new Map();
+    const guncelDavetler = await member.guild.invites.fetch().catch(() => null);
+    if (!guncelDavetler) return;
+
+    let kullanilanDavet = null;
+    for (const [code, inv] of guncelDavetler) {
+      const eskiKullanim = oncekiDavetler.get(code) || 0;
+      if ((inv.uses || 0) > eskiKullanim) {
+        kullanilanDavet = inv;
+        break;
+      }
+    }
+
+    // maxUses=1 olan davet kullanildiginda listelerden silinmis olabilir; ozelDavetKodlari icinden kontrol et
+    if (!kullanilanDavet) {
+      for (const [code, kayit] of ozelDavetKodlari.entries()) {
+        if (kayit.guildId === member.guild.id && !guncelDavetler.has(code)) {
+          kullanilanDavet = { code };
+          break;
+        }
+      }
+    }
+
+    await sunucuDavetleriniSenkronizeEt(member.guild);
+
+    if (!kullanilanDavet) return;
+    const kayit = ozelDavetKodlari.get(kullanilanDavet.code);
+    if (!kayit) return;
+    if (kayit.inviterId === member.id) return;
+
+    ozelDavetKodlari.delete(kullanilanDavet.code);
+    kullaniciDavetKodu.delete(kayit.inviterId);
+    aiLimitsizKullanicilar.add(kayit.inviterId);
+
+    const bildirimKanali =
+      client.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
+      (await client.channels.fetch(LIMITSIZ_BILDIRIM_KANAL_ID).catch(() => null));
+
+    if (bildirimKanali && bildirimKanali.isTextBased()) {
+      await bildirimKanali
+        .send(
+          `🎉 **Otomatik Limitsiz AI Aktif Edildi!**\n• **Davet Eden:** <@${kayit.inviterId}> (\`${kayit.inviterId}\`)\n• **Katılan Üye:** ${member.user.tag} (\`${member.id}\`)\n• **Durum:** Destek sunucusuna 1 davet tamamladığı için sınırsız AI erişimi otomatik verildi.`
+        )
+        .catch(() => {});
+    }
+
+    const davetEdenUser = await client.users.fetch(kayit.inviterId).catch(() => null);
+    if (davetEdenUser) {
+      await davetEdenUser
+        .send(
+          `♾️ Tebrikler! Özel davet linkinle **${member.user.tag}** destek sunucusuna katıldı ve hesabına **Limitsiz AI** otomatik tanımlandı!`
+        )
+        .catch(() => {});
+    }
+  } catch {}
 });
 
 client.on('interactionCreate', async (interaction) => {
@@ -903,6 +1016,60 @@ client.on('messageCreate', async (message) => {
     return message.reply(`♾️ **${hedefUser.tag}** kullanıcısına sınırsız AI erişimi verildi.`);
   }
 
+  if (command === 'davetlink' || command === 'refdavet') {
+    if (hasUnlimitedAi(message.author.id)) {
+      return message.reply('♾️ Zaten **Limitsiz AI** erişimin açık!');
+    }
+
+    const mevcutKod = kullaniciDavetKodu.get(message.author.id);
+    if (mevcutKod && ozelDavetKodlari.has(mevcutKod)) {
+      const kayit = ozelDavetKodlari.get(mevcutKod);
+      return message.reply(
+        `🔗 Senin aktif özel davet linkin zaten var:\n${kayit.url}\n\nBu linkle destek sunucusuna **1 kişi** katıldığında **Limitsiz AI** otomatik aktif olacak.`
+      );
+    }
+
+    const destekGuild = await destekSunucusunuBul();
+    if (!destekGuild) {
+      return message.reply(`❌ Destek sunucusuna ulaşılamadı. Doğrudan destek sunucusu: ${SUPPORT_SERVER_URL}`);
+    }
+
+    const hedefKanal =
+      destekGuild.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
+      destekGuild.systemChannel ||
+      destekGuild.channels.cache.find((ch) => ch.type === ChannelType.GuildText);
+
+    if (!hedefKanal) {
+      return message.reply('❌ Destek sunucusunda davet oluşturulacak metin kanalı bulunamadı.');
+    }
+
+    const davet = await hedefKanal
+      .createInvite({
+        maxAge: 86400,
+        maxUses: 1,
+        unique: true,
+        reason: `Limitsiz AI Referans Daveti: ${message.author.tag} (${message.author.id})`
+      })
+      .catch(() => null);
+
+    if (!davet) {
+      return message.reply('❌ Davet linki oluşturulamadı; bota destek sunucusunda Davet Oluştur yetkisi ver.');
+    }
+
+    ozelDavetKodlari.set(davet.code, {
+      inviterId: message.author.id,
+      inviterTag: message.author.tag,
+      guildId: destekGuild.id,
+      url: davet.url
+    });
+    kullaniciDavetKodu.set(message.author.id, davet.code);
+    await sunucuDavetleriniSenkronizeEt(destekGuild);
+
+    return message.reply(
+      `🎟️ **Sana Özel Destek Sunucusu Davet Linkin Hazır:**\n${davet.url}\n\nBu linki arkadaşına gönderip destek sunucusuna **1 kişi** getirdiğinde **Limitsiz AI** otomatik olarak tanımlanacak.`
+    );
+  }
+
   if (command === 'ai') {
     const soru = args.join(' ').trim();
     if (!soru) {
@@ -1159,11 +1326,12 @@ client.on('messageCreate', async (message) => {
     client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
     for (const [, guild] of client.guilds.cache) {
       await guild.members.fetch().catch(() => {});
+      await sunucuDavetleriniSenkronizeEt(guild);
       for (const [, uye] of guild.members.cache) {
         durumKurallariniUygula(uye);
       }
     }
-    return message.reply('🔄 Sistem, durum yazısı ve durum kuralları yenilendi.');
+    return message.reply('🔄 Sistem, durum yazısı, davet önbelleği ve durum kuralları yenilendi.');
   }
 
   if (command === 'öneripanel' || command === 'oneripanel') {
@@ -1530,4 +1698,3 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
-
