@@ -16,6 +16,7 @@ const {
 } = require('discord.js');
 
 const PREFIX = '.';
+const WEBSITE_URL = 'https://nivanexus.vercel.app';
 const BOT_INVITE_URL =
   'https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663';
 const BOT_OWNER_IDS = new Set([
@@ -76,10 +77,11 @@ function olusturAktivlikEmbed() {
     .setColor(cevrimiciMi ? 0x00ff88 : 0xff0000)
     .setDescription(
       [
-        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktif)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
+        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktiv)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
         `📡 **Ping / Gecikme:** **${ping} ms**`,
-        `⏱️ **Aktif Kalma Süresi:** **${calismaSuresi}**`,
-        `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`
+        `⏱️ **Aktiv Kalma Süresi:** **${calismaSuresi}**`,
+        `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`,
+        `🌐 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
       ].join('\n')
     )
     .setFooter({ text: `Son güncelleme: ${yenilemeZamani}` });
@@ -92,7 +94,8 @@ function olusturOwnerPanel() {
     .setDescription(
       'Komut yazmadan buradan işlem yapabilirsin:\n\n' +
       '• **Mesaj At:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
-      '• **Mesajları Gör:** Bota gelen özel mesajları listele.'
+      '• **Mesajları Gör:** Bota gelen özel mesajları listele.\n' +
+      `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL})`
     );
 
   const row = new ActionRowBuilder().addComponents(
@@ -135,7 +138,7 @@ async function ownerlaraBildirimGonder(icerik) {
 }
 
 client.once('ready', async () => {
-  console.log(`Bot aktif: ${client.user.tag}`);
+  console.log(`Bot aktiv: ${client.user.tag}`);
   client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
   await ownerlaraPanelGonder();
 });
@@ -382,7 +385,8 @@ client.on('messageCreate', async (message) => {
         [
           'Botu kendi sunucuna davet etmek için aşağıdaki bağlantıya basabilirsin:',
           '',
-          `✨ **[Botu eklemek için tıklayın](${BOT_INVITE_URL})**`
+          `✨ **[Botu eklemek için tıklayın](${BOT_INVITE_URL})**`,
+          `🌐 **[Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})**`
         ].join('\n')
       );
 
@@ -390,13 +394,17 @@ client.on('messageCreate', async (message) => {
       new ButtonBuilder()
         .setLabel('Botu eklemek için tıklayın')
         .setStyle(ButtonStyle.Link)
-        .setURL(BOT_INVITE_URL)
+        .setURL(BOT_INVITE_URL),
+      new ButtonBuilder()
+        .setLabel('Web Sitesi')
+        .setStyle(ButtonStyle.Link)
+        .setURL(WEBSITE_URL)
     );
 
     return message.reply({ embeds: [inviteEmbed], components: [inviteRow] });
   }
 
-  if (command === 'aktivlik' || command === 'canli') {
+  if (command === 'aktivlik' || command === 'aktiv' || command === 'canli') {
     const canliMesaj = await message.channel.send({ embeds: [olusturAktivlikEmbed()] }).catch(() => null);
     if (!canliMesaj) return;
 
@@ -413,6 +421,56 @@ client.on('messageCreate', async (message) => {
     }, 3000);
 
     return;
+  }
+
+  if (command === 'hizmetler') {
+    const sunucular = [...client.guilds.cache.values()];
+    const toplamSunucu = sunucular.length;
+
+    let enCokSunucu = null;
+    for (const g of sunucular) {
+      const mevcutSayi = g.memberCount || 0;
+      if (!enCokSunucu || mevcutSayi > (enCokSunucu.memberCount || 0)) {
+        enCokSunucu = g;
+      }
+    }
+
+    const enCokSatir = enCokSunucu
+      ? `**${enCokSunucu.name}** (\`${enCokSunucu.id}\`) — **${enCokSunucu.memberCount || 0}** üye`
+      : 'Bilgi bulunamadı';
+
+    const hizmetEmbed = new EmbedBuilder()
+      .setTitle('📊 NivaNexus Hizmet Özeti')
+      .setColor(0x00ae86)
+      .setDescription(
+        [
+          `🌐 **Aktiv Sunucu Sayısı:** **${toplamSunucu}**`,
+          `🏆 **En Çok Üyeli / Aktiv Tutulan Sunucu:** ${enCokSatir}`,
+          `🔗 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+        ].join('\n')
+      );
+
+    return message.reply({ embeds: [hizmetEmbed] });
+  }
+
+  if (command === 'hizmetlersw') {
+    const sunucular = [...client.guilds.cache.values()];
+    if (sunucular.length === 0) {
+      return message.reply('Bot şu anda hiçbir sunucuda görünmüyor.');
+    }
+
+    const listeSatirlari = sunucular.map((g, index) => {
+      const uyeSayisi = g.memberCount || 0;
+      return `**${index + 1}.** **${g.name}** (\`${g.id}\`) — **${uyeSayisi}** üye`;
+    });
+
+    const swEmbed = new EmbedBuilder()
+      .setTitle(`📋 Botun Bulunduğu Sunucular (${sunucular.length})`)
+      .setColor(0x5865f2)
+      .setDescription(listeSatirlari.join('\n').slice(0, 4000))
+      .setFooter({ text: 'nivanexus.vercel.app' });
+
+    return message.reply({ embeds: [swEmbed] });
   }
 
   if (command === 'öneripanel' || command === 'oneripanel') {
@@ -444,48 +502,4 @@ client.on('messageCreate', async (message) => {
       return message.reply('Bu paneli kurmak için sunucuyu yönet yetkin yok.');
     }
     const embed = new EmbedBuilder().setTitle('🎫 Destek Paneli').setColor(0x5865f2).setDescription('Özel destek kanalı açmak için **Destek Talebi Aç** butonuna bas.');
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Talebi Aç').setEmoji('🎫').setStyle(ButtonStyle.Primary)
-    );
-    await message.channel.send({ embeds: [embed], components: [row] });
-    return message.delete().catch(() => {});
-  }
-
-  if (command === 'panel') {
-    if (!isBotOwner(message.author.id)) return;
-    const gitti = await tekKullaniciyaPanelGonder(message.author.id);
-    return message.reply(gitti ? '✅ Kontrol paneli DM kutuna gönderildi.' : '❌ DM kutuna mesaj gönderilemedi.');
-  }
-
-  if (command === 'dm') {
-    if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
-      return message.reply('Bu komutu sadece **Yönetici** yetkisine sahip kişiler kullanabilir.');
-    }
-    const hedef = args[0]?.toLowerCase();
-    if (!hedef) return message.reply('Kullanım: `.dm @kullanıcı <mesaj>` veya `.dm herkes <mesaj>`');
-
-    if (hedef === 'herkes' || hedef === 'everyone') {
-      const duyuruMesaji = args.slice(1).join(' ').trim();
-      if (!duyuruMesaji) return message.reply('Herkese gönderilecek mesajı yazmalısın.');
-
-      const durumMesaji = await message.reply('📨 Sunucudaki üyelere DM gönderimi başlatıldı...');
-      await message.guild.members.fetch().catch(() => {});
-
-      const uyeler = message.guild.members.cache.filter((m) => !m.user.bot);
-      let basarili = 0;
-      let basarisiz = 0;
-
-      for (const [, uye] of uyeler) {
-        const gonderildi = await uye.send(`📩 **${message.guild.name}** sunucusundan mesaj:\n\n${duyuruMesaji}`).then(() => true).catch(() => false);
-        if (gonderildi) basarili++;
-        else basarisiz++;
-        await beklet(800);
-      }
-
-      return durumMesaji.edit(`✅ DM gönderimi tamamlandı.\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`).catch(() => {});
-    }
-
-    const etiketlenenUyeler = message.mentions.members;
-    if (!etiketlenenUyeler || etiketlenenUyeler.size === 0) return message.reply('Geçerli bir kullanıcı etiketle veya `herkes` yaz.');
-
-    const ozelMesaj = message.conten
+    const row = new ActionRowBuilder().ad
