@@ -29,7 +29,11 @@ const BOT_OWNER_IDS = new Set([
 const AI_GUNLUK_LIMIT = 5;
 const AI_SURE_MS = 24 * 60 * 60 * 1000;
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+const GEMINI_MODELS = [
+  (process.env.GEMINI_MODEL || '').trim(),
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash'
+].filter(Boolean);
 
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
@@ -51,6 +55,7 @@ const sikayetlerListesi = [];
 const aktifSayiOyunlari = new Map();
 const aiKullanimKayitlari = new Map();
 const aiLimitsizKullanicilar = new Set();
+const bekleyenAiIstekleri = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -146,6 +151,68 @@ function aiHakKontrolVeTuket(userId) {
   };
 }
 
+function agirIstekMi(soru) {
+  const kucuk = (soru || '').toLowerCase();
+  return (
+    kucuk.length > 90 ||
+    /\b(kod|html|css|js|javascript|python|oyun|puzzle|blok|bot|site|script|algoritma|uzun|detaylı|komple|proje)\b/i.test(
+      kucuk
+    )
+  );
+}
+
+async function tekModelIstegi(model, soru, kullaniciAdi) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(12000),
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [
+          {
+            text:
+              'Sen NivaNexus Discord botunun yapay zekâ asistanısın. Kısa, net ve doğru Türkçe yanıt ver. Kod istenirse çalışır ve öz bir örnek ver.'
+          }
+        ]
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: `${kullaniciAdi}: ${soru}` }]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.65,
+        maxOutputTokens: 900
+      }
+    })
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const msg = data?.error?.message || `HTTP ${response.status}`;
+    const yogunluk = response.status === 429 || response.status === 503 || /high demand|unavailable|overloaded/i.test(msg);
+    return { ok: false, yogunluk, hata: msg };
+  }
+
+  const metin = data?.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text)
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+
+  if (!metin) {
+    return { ok: false, yogunluk: false, hata: 'Model boş yanıt döndürdü' };
+  }
+
+  return { ok: true, metin };
+}
+
 async function aiCevapUret(soru, kullaniciAdi) {
   if (!GEMINI_API_KEY) {
     return '⚠️ `GEMINI_API_KEY` ortam değişkeni tanımlı değil. Render Environment ayarından ekleyip botu yeniden başlat.';
@@ -155,60 +222,56 @@ async function aiCevapUret(soru, kullaniciAdi) {
     return '⚠️ `GEMINI_API_KEY` geçerli bir Google AI Studio anahtarı (`AIza...`) gibi görünmüyor. Yeni bir Gemini API anahtarı alıp `GEMINI_API_KEY` değişkenini güncelle.';
   }
 
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      GEMINI_MODEL
-    )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  let sonHata = 'Bilinmeyen hata';
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text:
-                'Sen NivaNexus Discord botunun hızlı yapay zekâ asistanısın. Kısa, net ve anlaşılır Türkçe yanıt ver.'
-            }
-          ]
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${kullaniciAdi}: ${soru}` }]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.6,
-          maxOutputTokens: 320
+  for (const model of GEMINI_MODELS) {
+    for (let deneme = 0; deneme < 2; deneme++) {
+      try {
+        const sonuc = await tekModelIstegi(model, soru, kullaniciAdi);
+        if (sonuc.ok) {
+          return sonuc.metin.length > 1750 ? `${sonuc.metin.slice(0, 1747)}...` : sonuc.metin;
         }
-      })
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      return `⚠️ Gemini API hatası (${data?.error?.message || `HTTP ${response.status}`}).`;
+        sonHata = sonuc.hata;
+        if (sonuc.yogunluk && deneme === 0) {
+          await beklet(700);
+          continue;
+        }
+        break;
+      } catch (err) {
+        sonHata = err?.name === 'TimeoutError' ? 'Zaman aşımı (12sn)' : (err?.message || 'Bağlantı hatası');
+        if (deneme === 0) {
+          await beklet(600);
+          continue;
+        }
+        break;
+      }
     }
-
-    const metin = data?.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text)
-      .filter(Boolean)
-      .join('\n')
-      .trim();
-
-    if (!metin) {
-      return '⚠️ Model boş yanıt döndürdü, tekrar dene.';
-    }
-
-    return metin.length > 1750 ? `${metin.slice(0, 1747)}...` : metin;
-  } catch (err) {
-    if (err?.name === 'TimeoutError') {
-      return '⚠️ Yanıt süresi aşıldı (5sn). Tekrar dene.';
-    }
-    return `⚠️ Bağlantı hatası (${err?.message || 'Bilinmeyen hata'}).`;
   }
+
+  return `⚠️ Model şu an yoğun veya yanıt veremedi (${sonHata}). Birkaç saniye sonra tekrar dene.`;
+}
+
+async function aiIsteginiCalistirVeYanitla(hedefMesaj, userId, kullaniciAdi, soru) {
+  const durum = aiHakKontrolVeTuket(userId);
+  if (!durum.izinVar) {
+    return hedefMesaj.reply(
+      `🚫 **Günlük AI limitin doldu** (günlük **${AI_GUNLUK_LIMIT}** hak).\nLimitsiz AI için bot yöneticileriyle konuşabilir veya destek sunucumuza katılabilirsin: ${SUPPORT_SERVER_URL}`
+    );
+  }
+
+  await hedefMesaj.channel.sendTyping().catch(() => {});
+  const yanit = await aiCevapUret(soru, kullaniciAdi);
+
+  if (durum.limitsiz) {
+    return hedefMesaj.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI`);
+  }
+
+  const limitNotu =
+    durum.kalanHak === 0
+      ? `\n-# Kalan günlük hak: 0 • Limitsiz AI için bot yöneticileriyle konuş veya destek sunucusuna katıl: ${SUPPORT_SERVER_URL}`
+      : `\n-# Kalan günlük AI hakkın: ${durum.kalanHak}/${AI_GUNLUK_LIMIT}`;
+
+  return hedefMesaj.reply(`🤖 ${yanit}${limitNotu}`);
 }
 
 function durumKurallariniUygula(member) {
@@ -467,6 +530,29 @@ client.on('guildMemberAdd', (member) => {
 
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isButton()) {
+    if (interaction.customId.startsWith('ai_onay_evet_') || interaction.customId.startsWith('ai_onay_iptal_')) {
+      const isEvet = interaction.customId.startsWith('ai_onay_evet_');
+      const istekId = interaction.customId.replace(/^ai_onay_(evet|iptal)_/, '');
+      const istek = bekleyenAiIstekleri.get(istekId);
+
+      if (!istek) {
+        return interaction.update({ content: '⌛ Bu onay isteğinin süresi dolmuş.', components: [] }).catch(() => {});
+      }
+
+      if (interaction.user.id !== istek.userId) {
+        return interaction.reply({ content: 'Bu onay butonunu sadece isteği başlatan kişi kullanabilir.', ephemeral: true });
+      }
+
+      bekleyenAiIstekleri.delete(istekId);
+
+      if (!isEvet) {
+        return interaction.update({ content: '❌ İstek iptal edildi.', components: [] }).catch(() => {});
+      }
+
+      await interaction.update({ content: '⏳ Devam ediliyor, yanıt hazırlanıyor...', components: [] }).catch(() => {});
+      return aiIsteginiCalistirVeYanitla(istek.kaynakMesaj, istek.userId, istek.kullaniciAdi, istek.soru);
+    }
+
     if (interaction.customId.startsWith('yardim_btn_')) {
       const kategori = interaction.customId.replace('yardim_btn_', '');
       if (kategori === 'sahip' && !isBotOwner(interaction.user.id)) {
@@ -632,6 +718,8 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() || interaction.isModalSubmit()) {
       if (
         !interaction.customId.startsWith('yardim_btn_') &&
+        !interaction.customId.startsWith('ai_onay_evet_') &&
+        !interaction.customId.startsWith('ai_onay_iptal_') &&
         interaction.customId !== 'cekilis_katil_btn' &&
         interaction.customId !== 'oneri_soyle_btn' &&
         interaction.customId !== 'sikayet_soyle_btn' &&
@@ -821,26 +909,39 @@ client.on('messageCreate', async (message) => {
       return message.reply('Bir mesaj yazmalısın. Örnek: `.ai Bugün nasıl bir plan yapmalıyım?`');
     }
 
-    const durum = aiHakKontrolVeTuket(message.author.id);
-    if (!durum.izinVar) {
-      return message.reply(
-        `🚫 **Günlük AI limitin doldu** (günlük **${AI_GUNLUK_LIMIT}** hak).\nLimitsiz AI için bot yöneticileriyle konuşabilir veya destek sunucumuza katılabilirsin: ${SUPPORT_SERVER_URL}`
+    if (agirIstekMi(soru)) {
+      const istekId = `${message.id}_${Date.now()}`;
+      bekleyenAiIstekleri.set(istekId, {
+        userId: message.author.id,
+        kullaniciAdi: message.author.username,
+        soru,
+        kaynakMesaj: message
+      });
+
+      setTimeout(() => {
+        bekleyenAiIstekleri.delete(istekId);
+      }, 60000);
+
+      const onayRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`ai_onay_evet_${istekId}`)
+          .setLabel('Devam Et')
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`ai_onay_iptal_${istekId}`)
+          .setLabel('İptal')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Secondary)
       );
+
+      return message.reply({
+        content: '⏳ Bu yanıt biraz geç cevap alıcak, devam edelim mi?',
+        components: [onayRow]
+      });
     }
 
-    await message.channel.sendTyping().catch(() => {});
-    const yanit = await aiCevapUret(soru, message.author.username);
-
-    if (durum.limitsiz) {
-      return message.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI`);
-    }
-
-    const limitNotu =
-      durum.kalanHak === 0
-        ? `\n-# Kalan günlük hak: 0 • Limitsiz AI için bot yöneticileriyle konuş veya destek sunucusuna katıl: ${SUPPORT_SERVER_URL}`
-        : `\n-# Kalan günlük AI hakkın: ${durum.kalanHak}/${AI_GUNLUK_LIMIT}`;
-
-    return message.reply(`🤖 ${yanit}${limitNotu}`);
+    return aiIsteginiCalistirVeYanitla(message, message.author.id, message.author.username, soru);
   }
 
   if (command === 'botekle' || command === 'davet') {
@@ -1429,3 +1530,4 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
+
