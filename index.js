@@ -31,8 +31,9 @@ const AI_SURE_MS = 24 * 60 * 60 * 1000;
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_MODELS = [
   (process.env.GEMINI_MODEL || '').trim(),
-  'gemini-2.5-flash',
-  'gemini-2.0-flash'
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite'
 ].filter(Boolean);
 
 const kufurKelimeler = [
