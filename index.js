@@ -31,8 +31,14 @@ const kufurKelimeler = [
   'serefsiz', 'mal', 'salak', 'aptal'
 ];
 
-const kufurAktifSunucular = new Set();
-const saAsAktifSunucular = new Set();
+let kufurAktifSunucular = new Set();
+let saAsAktifSunucular = new Set();
+let guardAktifSunucular = new Set();
+const guardLimitler = new Map();
+const durumKurallari = new Map();
+const tagAyarlari = new Map();
+const afkKullanicilar = new Map();
+const aktifCekilisler = new Map();
 const gelenDmKutusu = [];
 const onerilerListesi = [];
 const sikayetlerListesi = [];
@@ -48,19 +54,75 @@ function formatSure(ms) {
   return `${saat}sa ${dakika}dk ${saniye}sn`;
 }
 
+function sureMetniniMsCevir(metin) {
+  if (!metin) return null;
+  const parcalar = metin.toLowerCase().trim().split(/\s+/);
+  let toplamMs = 0;
+
+  for (let i = 0; i < parcalar.length; i++) {
+    const p = parcalar[i];
+    const eslesme = p.match(/^(\d+)(sn|s|dk|m|sa|saat|g|gun|gün)?$/);
+    if (!eslesme) continue;
+
+    const deger = parseInt(eslesme[1], 10);
+    let birim = eslesme[2];
+
+    if (!birim && parcalar[i + 1]) {
+      const sonraki = parcalar[i + 1];
+      if (sonraki.startsWith('sn') || sonraki.startsWith('san')) birim = 'sn';
+      else if (sonraki.startsWith('dk') || sonraki.startsWith('dak') || sonraki === 'm') birim = 'dk';
+      else if (sonraki.startsWith('sa')) birim = 'saat';
+      else if (sonraki.startsWith('g')) birim = 'gun';
+    }
+
+    if (birim === 'sn' || birim === 's') toplamMs += deger * 1000;
+    else if (birim === 'dk' || birim === 'm') toplamMs += deger * 60 * 1000;
+    else if (birim === 'sa' || birim === 'saat') toplamMs += deger * 60 * 60 * 1000;
+    else if (birim === 'g' || birim === 'gun' || birim === 'gün') toplamMs += deger * 24 * 60 * 60 * 1000;
+    else toplamMs += deger * 60 * 1000;
+  }
+
+  return toplamMs > 0 ? toplamMs : null;
+}
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.DirectMessages
+    GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.GuildPresences
   ],
   partials: [Partials.Channel, Partials.Message]
 });
 
 function isBotOwner(userId) {
   return BOT_OWNER_IDS.has(userId);
+}
+
+function durumKurallariniUygula(member) {
+  try {
+    if (!member || !member.guild || member.user.bot) return;
+    const guildKurallar = durumKurallari.get(member.guild.id);
+    if (!guildKurallar || guildKurallar.size === 0) return;
+
+    const ozelDurum = member.presence?.activities?.find((a) => a.type === 4)?.state || '';
+    const durumMetni = ozelDurum.toLowerCase();
+
+    for (const [arananMetin, roleId] of guildKurallar.entries()) {
+      const rol = member.guild.roles.cache.get(roleId);
+      if (!rol) continue;
+
+      if (durumMetni.includes(arananMetin)) {
+        if (!member.roles.cache.has(roleId)) {
+          member.roles.add(rol).catch(() => {});
+        }
+      } else if (member.roles.cache.has(roleId)) {
+        member.roles.remove(rol).catch(() => {});
+      }
+    }
+  } catch {}
 }
 
 function olusturAktiflikEmbed() {
@@ -86,6 +148,137 @@ function olusturAktiflikEmbed() {
       ].join('\n')
     )
     .setFooter({ text: `Son güncelleme: ${yenilemeZamani}` });
+}
+
+function olusturYardimKategoriEmbed(kategori) {
+  if (kategori === 'moderasyon') {
+    return new EmbedBuilder()
+      .setTitle('🛡️ Moderasyon Komutları')
+      .setColor(0xff4757)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '• **`.ban @kişi [sebep]`** — Üyeyi yasaklar.',
+          '• **`.kick @kişi [sebep]`** — Üyeyi sunucudan atar.',
+          '• **`.mute @kişi <süre> [sebep]`** — Susturur (`1dk`, `10m`, `2 saat`).',
+          '• **`.unmute @kişi`** — Susturmayı kaldırır.',
+          '• **`.banaffı`** — Tüm yasakları kaldırır.',
+          '• **`.rolver @kişi <rol>`** — Rol verir.',
+          '• **`.rolal @kişi <rol>`** — Rol alır.',
+          '• **`.sil <1-100>`** — Belirtilen sayıda mesajı siler.',
+          '• **`.nuke`** — Kanalı aynı izinlerle sıfırlar.',
+          '• **`.küfür-aç` / `.küfür-kapa`** — Küfür engelini açar/kapatır.',
+          '• **`.sa-as aç/kapa`** — Selam yanıt sistemini ayarlar.',
+          '• **`.dm @kişi/herkes <mesaj>`** — Özel/toplu DM gönderir.'
+        ].join('\n')
+      );
+  }
+
+  if (kategori === 'genel') {
+    return new EmbedBuilder()
+      .setTitle('🌐 Genel Komutlar')
+      .setColor(0x00ae86)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '• **`.afk [sebep]`** — AFK moduna geçer.',
+          '• **`.pp [@kişi]` / `.avatar [@kişi]`** — Avatarı gösterir ve indirir.',
+          '• **`.banner [@kişi]`** — Bannerı gösterir ve indirir.',
+          '• **`.cekilis <süre> <kazanan> <ödül>`** — Çekiliş başlatır.',
+          '• **`.ship [@kişi] [@kişi]`** — Uyum / ship kartı oluşturur.',
+          '• **`.kullanıcı [@kişi]`** — Kullanıcı bilgilerini gösterir.',
+          '• **`.istatistikler`** — Sunucu istatistiklerini gösterir.',
+          '• **`.swlogo`** — Sunucu logosunu gösterir.',
+          '• **`.yardım`** — Yardım menüsünü açar.'
+        ].join('\n')
+      );
+  }
+
+  if (kategori === 'eglence') {
+    return new EmbedBuilder()
+      .setTitle('🎮 Eğlence Komutları')
+      .setColor(0xffa500)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '• **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
+          '• **`.zar`** — 1 ile 6 arasında rastgele zar atar.',
+          '• **`.şans`** — Rastgele şans oranını gösterir.',
+          '• **`.espri`** — Rastgele bir espri paylaşır.'
+        ].join('\n')
+      );
+  }
+
+  if (kategori === 'hizmet') {
+    return new EmbedBuilder()
+      .setTitle('📊 Hizmet & Durum Komutları')
+      .setColor(0x1e90ff)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '• **`.hizmetler`** — Kaç sunucuda ve en çok hangi sunucuda aktif olduğunu gösterir.',
+          '• **`.hizmetlersw`** — Botun bulunduğu tüm sunucuları listeler.',
+          '• **`.aktiflik`** — Canlı aktiflik ve ping durumunu gösterir.',
+          '• **`.botekle`** — Bot davet ve site bağlantılarını paylaşır.',
+          `• **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+        ].join('\n')
+      );
+  }
+
+  if (kategori === 'sahip') {
+    return new EmbedBuilder()
+      .setTitle('👑 Sadece Bot Sahibi Komutları')
+      .setColor(0x9b59b6)
+      .setDescription(
+        [
+          'Prefix: **`.`**',
+          '',
+          '• **`.ticket`** — Destek (ticket) panelini kurar.',
+          '• **`.guard [aç/kapat/limit]`** — Guard paneli ve limitlerini ayarlar.',
+          '• **`.tagayarla`** — Tag alan üyelere rol verir ve tarar.',
+          '• **`.durumayarla <isim> @rol`** — Durum → rol kuralı ekler (`.durumayarla liste` / `.durumayarla sil <isim>`).',
+          '• **`.yenile`** — Komutları, durum kurallarını ve sistemi yeniler.',
+          '• **`.panel`** — Bot sahibi DM kontrol panelini gönderir.'
+        ].join('\n')
+      );
+  }
+
+  return new EmbedBuilder()
+    .setTitle('✨ NivaNexus • Yardım Menüsü')
+    .setColor(0x5865f2)
+    .setDescription(
+      [
+        'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
+        '',
+        '🛡️ **Moderasyon** — Yasaklama, susturma, rol, silme, nuke, küfür/sa-as ve DM',
+        '🌐 **Genel** — AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
+        '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
+        '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
+        '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
+        '',
+        `🔗 [Botu Sunucuna Ekle](${BOT_INVITE_URL}) • 🌐 [nivanexus.vercel.app](${WEBSITE_URL})`
+      ].join('\n')
+    );
+}
+
+function olusturYardimButonlari() {
+  const row1 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('yardim_btn_moderasyon').setLabel('Moderasyon').setEmoji('🛡️').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('yardim_btn_genel').setLabel('Genel').setEmoji('🌐').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('yardim_btn_eglence').setLabel('Eğlence').setEmoji('🎮').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('yardim_btn_hizmet').setLabel('Hizmet & Durum').setEmoji('📊').setStyle(ButtonStyle.Secondary)
+  );
+
+  const row2 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('yardim_btn_sahip').setLabel('Bot Sahibi').setEmoji('👑').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('yardim_btn_ana').setLabel('Ana Menü').setEmoji('🏠').setStyle(ButtonStyle.Primary)
+  );
+
+  return [row1, row2];
 }
 
 function olusturOwnerPanel() {
@@ -144,8 +337,49 @@ client.once('ready', async () => {
   await ownerlaraPanelGonder();
 });
 
+client.on('presenceUpdate', (_oldPresence, newPresence) => {
+  if (newPresence?.member) {
+    durumKurallariniUygula(newPresence.member);
+  }
+});
+
+client.on('guildMemberAdd', (member) => {
+  const tagBilgi = tagAyarlari.get(member.guild.id);
+  if (tagBilgi && tagBilgi.tag && tagBilgi.roleId) {
+    const gorunenAd = `${member.user.globalName || ''} ${member.user.username || ''} ${member.displayName || ''}`;
+    if (gorunenAd.includes(tagBilgi.tag)) {
+      const rol = member.guild.roles.cache.get(tagBilgi.roleId);
+      if (rol) member.roles.add(rol).catch(() => {});
+    }
+  }
+});
+
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isButton()) {
+    if (interaction.customId.startsWith('yardim_btn_')) {
+      const kategori = interaction.customId.replace('yardim_btn_', '');
+      if (kategori === 'sahip' && !isBotOwner(interaction.user.id)) {
+        return interaction.reply({ content: 'Bu kategori sadece bot sahiplerine özeldir.', ephemeral: true });
+      }
+      return interaction.update({
+        embeds: [olusturYardimKategoriEmbed(kategori)],
+        components: olusturYardimButonlari()
+      });
+    }
+
+    if (interaction.customId === 'cekilis_katil_btn') {
+      const cekilis = aktifCekilisler.get(interaction.message.id);
+      if (!cekilis || Date.now() > cekilis.bitisZamani) {
+        return interaction.reply({ content: '❌ Bu çekiliş sona ermiş.', ephemeral: true });
+      }
+      if (cekilis.katilimcilar.has(interaction.user.id)) {
+        cekilis.katilimcilar.delete(interaction.user.id);
+        return interaction.reply({ content: '🎟️ Çekilişten ayrıldın.', ephemeral: true });
+      }
+      cekilis.katilimcilar.add(interaction.user.id);
+      return interaction.reply({ content: '🎉 Çekilişe katıldın! Bol şans.', ephemeral: true });
+    }
+
     if (interaction.customId === 'oneri_soyle_btn') {
       const modal = new ModalBuilder().setCustomId('oneri_soyle_modal').setTitle('Önerinizi Söyleyin');
       const oneriInput = new TextInputBuilder()
@@ -285,7 +519,18 @@ client.on('interactionCreate', async (interaction) => {
 
   if (!isBotOwner(interaction.user.id)) {
     if (interaction.isButton() || interaction.isModalSubmit()) {
-      return interaction.reply({ content: 'Bu panel sadece bot sahiplerine özeldir.', ephemeral: true }).catch(() => {});
+      if (
+        !interaction.customId.startsWith('yardim_btn_') &&
+        interaction.customId !== 'cekilis_katil_btn' &&
+        interaction.customId !== 'oneri_soyle_btn' &&
+        interaction.customId !== 'sikayet_soyle_btn' &&
+        interaction.customId !== 'destek_ticket_ac_btn' &&
+        interaction.customId !== 'destek_ticket_kapat_btn' &&
+        interaction.customId !== 'oneri_soyle_modal' &&
+        interaction.customId !== 'sikayet_soyle_modal'
+      ) {
+        return interaction.reply({ content: 'Bu panel sadece bot sahiplerine özeldir.', ephemeral: true }).catch(() => {});
+      }
     }
     return;
   }
@@ -348,7 +593,36 @@ client.on('messageCreate', async (message) => {
 
   const icerikKucuk = message.content.toLowerCase().trim();
 
-  // Aktif sayı tutma oyunu varsa ve kullanıcı sayı yazdıysa tahmin olarak işle
+  const yazarAfkAnahtari = `${message.guild.id}:${message.author.id}`;
+  if (afkKullanicilar.has(yazarAfkAnahtari) && !icerikKucuk.startsWith(`${PREFIX}afk`)) {
+    const afkBilgi = afkKullanicilar.get(yazarAfkAnahtari);
+    afkKullanicilar.delete(yazarAfkAnahtari);
+    const gecenSure = formatSure(Date.now() - afkBilgi.zaman);
+    await message.reply(`👋 Tekrar hoş geldin ${message.author}! AFK modundan çıktın (**${gecenSure}** AFK kaldın).`).catch(() => {});
+  }
+
+  if (message.mentions.users.size > 0) {
+    for (const [, etiketlenen] of message.mentions.users) {
+      if (etiketlenen.id === message.author.id || etiketlenen.bot) continue;
+      const hedefAfk = afkKullanicilar.get(`${message.guild.id}:${etiketlenen.id}`);
+      if (hedefAfk) {
+        const gecen = formatSure(Date.now() - hedefAfk.zaman);
+        await message.reply(`💤 **${etiketlenen.username}** şu an AFK (*${hedefAfk.sebep}* — **${gecen}** önce).`).catch(() => {});
+        break;
+      }
+    }
+  }
+
+  if (guardAktifSunucular.has(message.guild.id) && !isBotOwner(message.author.id)) {
+    const limit = guardLimitler.get(message.guild.id) || 10;
+    const sonMesajlar = message.channel.messages.cache.filter(
+      (m) => m.author.id === message.author.id && Date.now() - m.createdTimestamp < 6000
+    );
+    if (sonMesajlar.size > limit) {
+      await message.delete().catch(() => {});
+    }
+  }
+
   const oyunAnahtari = `${message.guild.id}:${message.author.id}`;
   const mevcutOyun = aktifSayiOyunlari.get(oyunAnahtari);
   if (mevcutOyun && mevcutOyun.channelId === message.channel.id && !icerikKucuk.startsWith(PREFIX)) {
@@ -424,14 +698,8 @@ client.on('messageCreate', async (message) => {
       );
 
     const inviteRow = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setLabel('Botu eklemek için tıklayın')
-        .setStyle(ButtonStyle.Link)
-        .setURL(BOT_INVITE_URL),
-      new ButtonBuilder()
-        .setLabel('Web Sitesi')
-        .setStyle(ButtonStyle.Link)
-        .setURL(WEBSITE_URL)
+      new ButtonBuilder().setLabel('Botu eklemek için tıklayın').setStyle(ButtonStyle.Link).setURL(BOT_INVITE_URL),
+      new ButtonBuilder().setLabel('Web Sitesi').setStyle(ButtonStyle.Link).setURL(WEBSITE_URL)
     );
 
     return message.reply({ embeds: [inviteEmbed], components: [inviteRow] });
@@ -504,6 +772,136 @@ client.on('messageCreate', async (message) => {
       .setFooter({ text: 'nivanexus.vercel.app' });
 
     return message.reply({ embeds: [swEmbed] });
+  }
+
+  if (command === 'ticket') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+    const embed = new EmbedBuilder().setTitle('🎫 Destek Paneli').setColor(0x5865f2).setDescription('Özel destek kanalı açmak için **Destek Talebi Aç** butonuna bas.');
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Talebi Aç').setEmoji('🎫').setStyle(ButtonStyle.Primary)
+    );
+    await message.channel.send({ embeds: [embed], components: [row] });
+    return message.delete().catch(() => {});
+  }
+
+  if (command === 'guard') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+    const alt = args[0]?.toLowerCase();
+    if (!alt) {
+      const durum = guardAktifSunucular.has(message.guild.id) ? 'Açık' : 'Kapalı';
+      const limit = guardLimitler.get(message.guild.id) || 10;
+      return message.reply(`🛡️ **Guard Durumu:** **${durum}** | **Limit:** **${limit}** mesaj/6sn\nKullanım: \`.guard aç\`, \`.guard kapat\`, \`.guard limit <sayı>\``);
+    }
+    if (alt === 'aç' || alt === 'ac') {
+      guardAktifSunucular.add(message.guild.id);
+      return message.reply('✅ Guard sistemi **açıldı**.');
+    }
+    if (alt === 'kapat' || alt === 'kapa') {
+      guardAktifSunucular.delete(message.guild.id);
+      return message.reply('❌ Guard sistemi **kapatıldı**.');
+    }
+    if (alt === 'limit') {
+      const yeniLimit = parseInt(args[1], 10);
+      if (!yeniLimit || yeniLimit < 1 || yeniLimit > 100) {
+        return message.reply('1 ile 100 arasında geçerli bir limit gir.');
+      }
+      guardLimitler.set(message.guild.id, yeniLimit);
+      return message.reply(`✅ Guard mesaj limiti **${yeniLimit}** olarak ayarlandı.`);
+    }
+    return message.reply('Kullanım: `.guard aç`, `.guard kapat` veya `.guard limit <sayı>`');
+  }
+
+  if (command === 'tagayarla') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+    const tag = args[0];
+    const rol = message.mentions.roles.first() || message.guild.roles.cache.get(args[1]);
+    if (!tag || !rol) {
+      return message.reply('Kullanım: `.tagayarla <tag> @rol`');
+    }
+
+    tagAyarlari.set(message.guild.id, { tag, roleId: rol.id });
+    await message.guild.members.fetch().catch(() => {});
+
+    let verilenSayi = 0;
+    for (const [, uye] of message.guild.members.cache) {
+      if (uye.user.bot) continue;
+      const metin = `${uye.user.globalName || ''} ${uye.user.username || ''} ${uye.displayName || ''}`;
+      if (metin.includes(tag) && !uye.roles.cache.has(rol.id)) {
+        const eklendi = await uye.roles.add(rol).then(() => true).catch(() => false);
+        if (eklendi) verilenSayi++;
+      }
+    }
+
+    return message.reply(`✅ Tag ayarı kaydedildi (**${tag}** → ${rol}). Tarama tamamlandı, **${verilenSayi}** üyeye rol verildi.`);
+  }
+
+  if (command === 'durumayarla') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+    const alt = args[0]?.toLowerCase();
+    if (!alt) {
+      return message.reply('Kullanım: `.durumayarla <isim> @rol`, `.durumayarla liste` veya `.durumayarla sil <isim>`');
+    }
+
+    if (!durumKurallari.has(message.guild.id)) {
+      durumKurallari.set(message.guild.id, new Map());
+    }
+    const sunucuKurallari = durumKurallari.get(message.guild.id);
+
+    if (alt === 'liste') {
+      if (sunucuKurallari.size === 0) return message.reply('📭 Bu sunucuda kayıtlı durum kuralı yok.');
+      const satirlar = [...sunucuKurallari.entries()].map(([isim, rId]) => `• **${isim}** → <@&${rId}>`);
+      return message.reply(`📌 **Durum → Rol Kuralları:**\n${satirlar.join('\n')}`);
+    }
+
+    if (alt === 'sil') {
+      const silinecek = args.slice(1).join(' ').toLowerCase().trim();
+      if (!silinecek || !sunucuKurallari.has(silinecek)) {
+        return message.reply('Silinecek durum ismini doğru yaz.');
+      }
+      sunucuKurallari.delete(silinecek);
+      return message.reply(`🗑️ **${silinecek}** durum kuralı silindi.`);
+    }
+
+    const rol = message.mentions.roles.first();
+    const durumIsmi = args
+      .filter((a) => !a.startsWith('<@&') && a !== rol?.id)
+      .join(' ')
+      .toLowerCase()
+      .trim();
+
+    if (!durumIsmi || !rol) {
+      return message.reply('Kullanım: `.durumayarla <isim> @rol`');
+    }
+
+    sunucuKurallari.set(durumIsmi, rol.id);
+    await message.guild.members.fetch().catch(() => {});
+    for (const [, uye] of message.guild.members.cache) {
+      durumKurallariniUygula(uye);
+    }
+
+    return message.reply(`✅ Durum kuralı eklendi: **${durumIsmi}** → ${rol}`);
+  }
+
+  if (command === 'yenile') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+    client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
+    for (const [, guild] of client.guilds.cache) {
+      await guild.members.fetch().catch(() => {});
+      for (const [, uye] of guild.members.cache) {
+        durumKurallariniUygula(uye);
+      }
+    }
+    return message.reply('🔄 Sistem, durum yazısı ve durum kuralları yenilendi.');
   }
 
   if (command === 'öneripanel' || command === 'oneripanel') {
@@ -593,10 +991,133 @@ client.on('messageCreate', async (message) => {
     }
 
     return message.reply(`✅ İşlem bitti. Gönderilen: **${basarili}**, gönderilemeyen: **${basarisiz}**.`);
-  } else if (command === 'ping') {
-    message.reply(`Pong! Gecikme: ${Math.round(client.ws.ping)}ms`);
-  } else if (command === 'salam' || command === 'selam') {
-    message.reply(`Selam, ${message.author.username}!`);
+  } else if (command === 'mute') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ModerateMembers)) return message.reply('Üyeleri susturma yetkin yok.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply('Kullanım: `.mute @kişi <süre> [sebep]`');
+    const sureMetni = args.slice(1).join(' ');
+    const ms = sureMetniniMsCevir(sureMetni);
+    if (!ms) return message.reply('Geçerli bir süre gir (örnek: `1dk`, `10m`, `2 saat`).');
+    const sebep = args.slice(1).join(' ').replace(/^\d+\s*(sn|s|dk|dak|m|sa|saat|g|gun|gün)?/i, '').trim() || 'Sebep belirtilmedi';
+    await member.timeout(Math.min(ms, 28 * 24 * 60 * 60 * 1000), sebep).catch(() => null);
+    return message.reply(`🔇 **${member.user.tag}** susturuldu. (*Sebep:* ${sebep})`);
+  } else if (command === 'unmute') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ModerateMembers)) return message.reply('Susturma kaldırma yetkin yok.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply('Susturması kaldırılacak kişiyi etiketle.');
+    await member.timeout(null).catch(() => null);
+    return message.reply(`🔊 **${member.user.tag}** kullanıcısının susturması kaldırıldı.`);
+  } else if (command === 'banaffı' || command === 'banaffi') {
+    if (!message.member.permissions.has(PermissionFlagsBits.BanMembers)) return message.reply('Yasak kaldırma yetkin yok.');
+    const yasaklar = await message.guild.bans.fetch().catch(() => null);
+    if (!yasaklar || yasaklar.size === 0) return message.reply('Sunucuda kaldırılacak yasak bulunmuyor.');
+    let acilan = 0;
+    for (const [, ban] of yasaklar) {
+      const ok = await message.guild.members.unban(ban.user.id, 'Ban affı').then(() => true).catch(() => false);
+      if (ok) acilan++;
+    }
+    return message.reply(`🔓 Ban affı tamamlandı! Toplam **${acilan}** yasak kaldırıldı.`);
+  } else if (command === 'rolver') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageRoles)) return message.reply('Rol verme yetkin yok.');
+    const member = message.mentions.members.first();
+    const rol = message.mentions.roles.first() || message.guild.roles.cache.get(args[1]);
+    if (!member || !rol) return message.reply('Kullanım: `.rolver @kişi @rol`');
+    await member.roles.add(rol).catch(() => null);
+    return message.reply(`✅ ${member} kullanıcısına ${rol} rolü verildi.`);
+  } else if (command === 'rolal') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageRoles)) return message.reply('Rol alma yetkin yok.');
+    const member = message.mentions.members.first();
+    const rol = message.mentions.roles.first() || message.guild.roles.cache.get(args[1]);
+    if (!member || !rol) return message.reply('Kullanım: `.rolal @kişi @rol`');
+    await member.roles.remove(rol).catch(() => null);
+    return message.reply(`🗑️ ${member} kullanıcısından ${rol} rolü alındı.`);
+  } else if (command === 'nuke') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels)) return message.reply('Kanalı sıfırlama yetkin yok.');
+    const kanal = message.channel;
+    const yeniKanal = await kanal.clone({ reason: `Nuke komutunu kullanan: ${message.author.tag}` }).catch(() => null);
+    if (!yeniKanal) return message.reply('Kanal klonlanamadı.');
+    await yeniKanal.setPosition(kanal.position).catch(() => {});
+    await kanal.delete().catch(() => {});
+    return yeniKanal.send(`💥 Kanal **${message.author.tag}** tarafından sıfırlandı!`).catch(() => {});
+  } else if (command === 'afk') {
+    const sebep = args.join(' ').trim() || 'AFK';
+    afkKullanicilar.set(`${message.guild.id}:${message.author.id}`, { sebep, zaman: Date.now() });
+    return message.reply(`💤 ${message.author} artık AFK! (*Sebep:* ${sebep})`);
+  } else if (command === 'pp' || command === 'avatar') {
+    const target = message.mentions.users.first() || message.author;
+    const url = target.displayAvatarURL({ dynamic: true, size: 1024 });
+    const embed = new EmbedBuilder().setTitle(`🖼️ ${target.username} Avatarı`).setColor(0x00ae86).setImage(url);
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setLabel('Avatarı İndir / Aç').setStyle(ButtonStyle.Link).setURL(url)
+    );
+    return message.reply({ embeds: [embed], components: [row] });
+  } else if (command === 'banner') {
+    const target = message.mentions.users.first() || message.author;
+    const fetched = await target.fetch(true).catch(() => target);
+    const bannerUrl = fetched.bannerURL({ dynamic: true, size: 1024 });
+    if (!bannerUrl) return message.reply(`**${target.username}** kullanıcısının bannerı bulunmuyor.`);
+    const embed = new EmbedBuilder().setTitle(`🎨 ${target.username} Bannerı`).setColor(0x5865f2).setImage(bannerUrl);
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setLabel('Bannerı İndir / Aç').setStyle(ButtonStyle.Link).setURL(bannerUrl)
+    );
+    return message.reply({ embeds: [embed], components: [row] });
+  } else if (command === 'cekilis' || command === 'çekiliş') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return message.reply('Çekiliş başlatma yetkin yok.');
+    const sureMs = sureMetniniMsCevir(args[0] || '');
+    const kazananSayisi = Math.max(1, parseInt(args[1], 10) || 1);
+    const odul = args.slice(2).join(' ').trim();
+    if (!sureMs || !odul) {
+      return message.reply('Kullanım: `.cekilis <süre> <kazanan> <ödül>` (örnek: `.cekilis 10dk 1 Nitro`)');
+    }
+
+    const bitisZamani = Date.now() + sureMs;
+    const cekilisEmbed = new EmbedBuilder()
+      .setTitle('🎉 ÇEKİLİŞ BAŞLADI! 🎉')
+      .setColor(0xff0055)
+      .setDescription(`**Ödül:** ${odul}\n**Kazanan Sayısı:** **${kazananSayisi}**\n**Kalan Süre:** **${formatSure(sureMs)}**\n\nKatılmak için aşağıdaki butona bas!`)
+      .setFooter({ text: `Başlatan: ${message.author.tag}` });
+
+    const katilRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('cekilis_katil_btn').setLabel('Çekilişe Katıl').setEmoji('🎟️').setStyle(ButtonStyle.Success)
+    );
+
+    const cekilisMesaji = await message.channel.send({ embeds: [cekilisEmbed], components: [katilRow] });
+    const katilimcilar = new Set();
+
+    aktifCekilisler.set(cekilisMesaji.id, {
+      odul,
+      kazananSayisi,
+      bitisZamani,
+      katilimcilar
+    });
+
+    setTimeout(async () => {
+      const kayit = aktifCekilisler.get(cekilisMesaji.id);
+      aktifCekilisler.delete(cekilisMesaji.id);
+      if (!kayit) return;
+
+      const liste = [...kayit.katilimcilar];
+      if (liste.length === 0) {
+        return message.channel.send(`⌛ **${odul}** çekilişi bitti, yeterli katılım olmadı.`).catch(() => {});
+      }
+
+      const karisik = liste.sort(() => Math.random() - 0.5).slice(0, kayit.kazananSayisi);
+      const kazananEtiketleri = karisik.map((id) => `<@${id}>`).join(', ');
+      return message.channel.send(`🎊 **${odul}** çekilişi sona erdi! Kazanan(lar): ${kazananEtiketleri}`).catch(() => {});
+    }, sureMs);
+  } else if (command === 'ship') {
+    const uyeler = [...message.mentions.users.values()];
+    const kisi1 = uyeler[0] || message.author;
+    const kisi2 = uyeler[1] || message.guild.members.cache.filter((m) => !m.user.bot && m.id !== kisi1.id).random()?.user || message.author;
+    const oran = Math.floor(Math.random() * 101);
+    const doluKare = Math.round(oran / 10);
+    const bar = '🟥'.repeat(doluKare) + '⬜'.repeat(10 - doluKare);
+
+    const shipEmbed = new EmbedBuilder()
+      .setTitle('💘 NivaNexus Ship Kartı')
+      .setColor(0xff4d8d)
+      .setDescription(`**${kisi1.username}** ❤️ **${kisi2.username}**\n\n**Uyum Oranı:** **%${oran}**\n${bar}`);
+    return message.reply({ embeds: [shipEmbed] });
   } else if (command === 'kullanıcı' || command === 'kullanici' || command === 'userinfo') {
     const target = message.mentions.users.first() || message.author;
     const member = await message.guild.members.fetch(target.id).catch(() => null);
@@ -621,14 +1142,16 @@ client.on('messageCreate', async (message) => {
     if (!message.member.permissions.has(PermissionFlagsBits.BanMembers)) return message.reply('Üye yasaklama yetkin yok.');
     const member = message.mentions.members.first();
     if (!member) return message.reply('Yasaklanacak kullanıcıyı etiketle.');
-    await member.ban().catch(() => message.reply('Yasaklayamadım.'));
-    message.reply(`${member.user.tag} sunucudan yasaklandı.`);
+    const sebep = args.slice(1).join(' ').trim() || 'Sebep belirtilmedi';
+    await member.ban({ reason: sebep }).catch(() => message.reply('Yasaklayamadım.'));
+    message.reply(`🔨 **${member.user.tag}** sunucudan yasaklandı. (*Sebep:* ${sebep})`);
   } else if (command === 'kick') {
     if (!message.member.permissions.has(PermissionFlagsBits.KickMembers)) return message.reply('Üye atma yetkin yok.');
     const member = message.mentions.members.first();
     if (!member) return message.reply('Atılacak kullanıcıyı etiketle.');
-    await member.kick().catch(() => message.reply('Atamadım.'));
-    message.reply(`${member.user.tag} sunucudan atıldı.`);
+    const sebep = args.slice(1).join(' ').trim() || 'Sebep belirtilmedi';
+    await member.kick(sebep).catch(() => message.reply('Atamadım.'));
+    message.reply(`👢 **${member.user.tag}** sunucudan atıldı. (*Sebep:* ${sebep})`);
   } else if (command === 'küfür-aç' || command === 'kufur-ac') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return message.reply('Sunucuyu yönet yetkin yok.');
     kufurAktifSunucular.add(message.guild.id);
@@ -709,10 +1232,10 @@ client.on('messageCreate', async (message) => {
         [
           'Prefix: **`.`**',
           '',
+          '🎯 **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
           '🎲 **`.zar`** — 1 ile 6 arası zar atar.',
           '🍀 **`.şans`** — Rastgele şans oranı gösterir.',
           '😄 **`.espri`** — Rastgele espri paylaşır.',
-          '🎯 **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
           '',
           'Ana menü için **`.yardım`** yazabilirsin.'
         ].join('\n')
@@ -726,48 +1249,15 @@ client.on('messageCreate', async (message) => {
     const espriler = ['Geçen gün taksi çevirdim, hâlâ dönüyor.', 'Yılanlardan en çok hangi yılan korkar? Cankurtaran yılan!'];
     message.reply(`😄 ${espriler[Math.floor(Math.random() * espriler.length)]}`);
   } else if (command === 'yardim' || command === 'yardım') {
-    const helpEmbed = new EmbedBuilder()
-      .setTitle('✨ YARDIM MENÜSÜ ✨')
-      .setColor(0xff0000)
-      .setDescription(
-        [
-          'Komut kategorileri ve görevleri aşağıdadır.',
-          'Prefix: **`.`**',
-          '',
-          '🛡️ **Moderasyon Komutları** (Sunucu & üye yönetimi):',
-          '• **`.ban @kullanıcı`** — Kullanıcıyı yasaklar.',
-          '• **`.kick @kullanıcı`** — Kullanıcıyı sunucudan atar.',
-          '• **`.sil <1-100>`** — Toplu mesaj siler.',
-          '• **`.küfür-aç` / `.küfür-kapa`** — Küfür engelini açar/kapatır.',
-          '• **`.sa-as aç/kapa`** — Selam yanıt sistemini ayarlar.',
-          '',
-          '👤 **Bilgi & Sunucu Komutları**:',
-          '• **`.kullanıcı`** — Kullanıcı bilgilerini gösterir.',
-          '• **`.istatistikler`** — Sunucu istatistiklerini listeler.',
-          '• **`.swlogo`** — Sunucu logosunu gösterir.',
-          '',
-          '🎮 **Eğlence Komutları** (Oyun ve eğlence):',
-          '• **`.eğlence`** — Eğlence komutlarını gösterir.',
-          '• **`.sayıtut`** — 3 tahmin haklı sayı tutma oyunu başlatır.',
-          '• **`.zar`**, **`.şans`**, **`.espri`** — Zar, şans oranı ve espri.',
-          '',
-          '📊 **Hizmet & Bot Durum Komutları**:',
-          '• **`.hizmetler`** — Kaç sunucuda ve en çok hangi sunucuda aktif olduğunu gösterir.',
-          '• **`.hizmetlersw`** — Botun bulunduğu sunucuları listeler.',
-          '• **`.aktiflik`** — Canlı aktiflik ve ping durumunu gösterir.',
-          '• **`.botekle`** — Davet ve site bağlantılarını verir.',
-          '',
-          `🔗 [Botu eklemek için tıklayın](${BOT_INVITE_URL})`,
-          `🌐 [Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})`
-        ].join('\n')
-      );
-    message.reply({ embeds: [helpEmbed] });
+    return message.reply({
+      embeds: [olusturYardimKategoriEmbed('ana')],
+      components: olusturYardimButonlari()
+    });
   } else if (command === 'moderasyon') {
-    const modEmbed = new EmbedBuilder()
-      .setTitle('🛡️ MODERASYON KOMUTLARI 🛡️')
-      .setColor(0xff0000)
-      .setDescription('Prefix: **`.`**\n\n🔨 **`.ban @kullanıcı`**\n👢 **`.kick @kullanıcı`**\n🧹 **`.sil <1-100>`**\n🚫 **`.küfür-aç`**\n✅ **`.küfür-kapa`**\n👋 **`.sa-as aç/kapa`**\n\nAna menü için **`.yardım`** yazabilirsin.');
-    message.reply({ embeds: [modEmbed] });
+    return message.reply({
+      embeds: [olusturYardimKategoriEmbed('moderasyon')],
+      components: olusturYardimButonlari()
+    });
   }
 });
 
