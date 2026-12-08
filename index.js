@@ -29,12 +29,7 @@ const BOT_OWNER_IDS = new Set([
 const AI_GUNLUK_LIMIT = 5;
 const AI_SURE_MS = 24 * 60 * 60 * 1000;
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_MODELS = [
-  (process.env.GEMINI_MODEL || '').trim(),
-  'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash-lite'
-].filter(Boolean);
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
@@ -160,63 +155,60 @@ async function aiCevapUret(soru, kullaniciAdi) {
     return '⚠️ `GEMINI_API_KEY` geçerli bir Google AI Studio anahtarı (`AIza...`) gibi görünmüyor. Yeni bir Gemini API anahtarı alıp `GEMINI_API_KEY` değişkenini güncelle.';
   }
 
-  let sonHataMesaji = 'Bilinmeyen API hatası';
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      GEMINI_MODEL
+    )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
 
-  for (const model of GEMINI_MODELS) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [
-              {
-                text:
-                  'Sen NivaNexus Discord botunun yapay zekâ asistanısın. Kullanıcının sorularına (zor, teknik, mantıksal veya genel fark etmeksizin) net, doğru, samimi ve anlaşılır Türkçe yanıtlar ver. Discord mesaj sınırına uygun şekilde öz ama doyurucu yaz.'
-              }
-            ]
-          },
-          contents: [
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [
             {
-              role: 'user',
-              parts: [{ text: `Kullanıcı (${kullaniciAdi}): ${soru}` }]
+              text:
+                'Sen NivaNexus Discord botunun hızlı yapay zekâ asistanısın. Kısa, net ve anlaşılır Türkçe yanıt ver.'
             }
-          ],
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 900
+          ]
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: `${kullaniciAdi}: ${soru}` }]
           }
-        })
-      });
+        ],
+        generationConfig: {
+          temperature: 0.6,
+          maxOutputTokens: 320
+        }
+      })
+    });
 
-      const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
 
-      if (!response.ok) {
-        sonHataMesaji = data?.error?.message || `HTTP ${response.status}`;
-        continue;
-      }
-
-      const metin = data?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text)
-        .filter(Boolean)
-        .join('\n')
-        .trim();
-
-      if (metin) {
-        return metin.length > 1750 ? `${metin.slice(0, 1747)}...` : metin;
-      }
-
-      sonHataMesaji = 'Model boş yanıt döndürdü';
-    } catch (err) {
-      sonHataMesaji = err?.message || 'Bağlantı hatası';
+    if (!response.ok) {
+      return `⚠️ Gemini API hatası (${data?.error?.message || `HTTP ${response.status}`}).`;
     }
-  }
 
-  return `⚠️ Gemini API isteği başarısız oldu (${sonHataMesaji}). Anahtar kotasını veya API erişimini kontrol et.`;
+    const metin = data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text)
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+
+    if (!metin) {
+      return '⚠️ Model boş yanıt döndürdü, tekrar dene.';
+    }
+
+    return metin.length > 1750 ? `${metin.slice(0, 1747)}...` : metin;
+  } catch (err) {
+    if (err?.name === 'TimeoutError') {
+      return '⚠️ Yanıt süresi aşıldı (5sn). Tekrar dene.';
+    }
+    return `⚠️ Bağlantı hatası (${err?.message || 'Bilinmeyen hata'}).`;
+  }
 }
 
 function durumKurallariniUygula(member) {
@@ -1437,4 +1429,3 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
-
