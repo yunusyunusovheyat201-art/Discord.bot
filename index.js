@@ -17,6 +17,7 @@ const {
 
 const PREFIX = '.';
 const WEBSITE_URL = 'https://nivanexus.vercel.app';
+const SUPPORT_SERVER_URL = 'https://discord.gg/y7eXXWFmxb';
 const BOT_INVITE_URL =
   'https://discord.com/oauth2/authorize?client_id=1579098762679287882&scope=bot%20applications.commands&permissions=8866461766385663';
 const BOT_OWNER_IDS = new Set([
@@ -24,6 +25,9 @@ const BOT_OWNER_IDS = new Set([
   '1578001078593654830',
   '1495106035369644092'
 ]);
+
+const AI_GUNLUK_LIMIT = 5;
+const AI_SURE_MS = 24 * 60 * 60 * 1000;
 
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
@@ -43,6 +47,8 @@ const gelenDmKutusu = [];
 const onerilerListesi = [];
 const sikayetlerListesi = [];
 const aktifSayiOyunlari = new Map();
+const aiKullanimKayitlari = new Map();
+const aiLimitsizKullanicilar = new Set();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -99,6 +105,71 @@ const client = new Client({
 
 function isBotOwner(userId) {
   return BOT_OWNER_IDS.has(userId);
+}
+
+function hasUnlimitedAi(userId) {
+  return isBotOwner(userId) || aiLimitsizKullanicilar.has(userId);
+}
+
+function aiHakKontrolVeTuket(userId) {
+  if (hasUnlimitedAi(userId)) {
+    return { izinVar: true, limitsiz: true, kalanHak: Infinity };
+  }
+
+  const simdi = Date.now();
+  const mevcut = aiKullanimKayitlari.get(userId);
+
+  if (!mevcut || simdi - mevcut.baslangic >= AI_SURE_MS) {
+    aiKullanimKayitlari.set(userId, { sayac: 1, baslangic: simdi });
+    return {
+      izinVar: true,
+      limitsiz: false,
+      kalanHak: Math.max(0, AI_GUNLUK_LIMIT - 1)
+    };
+  }
+
+  if (mevcut.sayac >= AI_GUNLUK_LIMIT) {
+    return {
+      izinVar: false,
+      limitsiz: false,
+      kalanHak: 0
+    };
+  }
+
+  mevcut.sayac += 1;
+  return {
+    izinVar: true,
+    limitsiz: false,
+    kalanHak: Math.max(0, AI_GUNLUK_LIMIT - mevcut.sayac)
+  };
+}
+
+function aiCevapUret(soru, kullaniciAdi) {
+  const temiz = soru.trim();
+  const kucuk = temiz.toLowerCase();
+
+  if (/^(selam|merhaba|sa|slm|hey|hi)\b/i.test(kucuk)) {
+    return `Selam ${kullaniciAdi}! Bugün sana nasıl yardımcı olabilirim? İstersen bir konuda fikir verebilir, soruna yanıt bulabilir ya da birlikte düşünebiliriz.`;
+  }
+
+  if (/nasılsın|nasil sin|ne haber|naber/i.test(kucuk)) {
+    return `Gayet iyiyim ${kullaniciAdi}, teşekkür ederim! Sistemler tıkırında çalışıyor. Sen nasılsın, hangi konuda konuşmak istersin?`;
+  }
+
+  if (/kimsin|ne yaparsın|ne yaparsin|adın ne|adin ne/i.test(kucuk)) {
+    return `Ben NivaNexus'un yapay zekâ asistanıyım. Sorularını yanıtlayabilir, fikir üretebilir, metin düzenleyebilir ve günlük işlerinde sana destek olabilirim.`;
+  }
+
+  if (/teşekkür|tesekkur|sağ ol|sagol|eyvallah/i.test(kucuk)) {
+    return `Rica ederim ${kullaniciAdi}! Başka bir sorunun veya üzerinde çalışmak istediğin bir konu olursa buradayım.`;
+  }
+
+  if (kucuk.endsWith('?')) {
+    const konu = temiz.replace(/\?+$/, '').trim();
+    return `Güzel soru. "${konu}" konusunda net bir bakış için önce temel noktayı ele almak en sağlıklısı: konunun amacını ve elindeki mevcut durumu netleştirdiğinde adım adım en doğru çözümü çıkarabiliriz. İstersen detayını biraz daha açabilirsin.`;
+  }
+
+  return `"${temiz}" hakkında şöyle özetleyebilirim: konuyu küçük ve uygulanabilir adımlara böldüğünde çok daha rahat ilerlersin. Önce neyi hedeflediğini belirleyip ardından sıradaki en mantıklı adımı atmak en iyi yaklaşımdır. İstersen bunu birlikte detaylandıralım.`;
 }
 
 function durumKurallariniUygula(member) {
@@ -183,6 +254,7 @@ function olusturYardimKategoriEmbed(kategori) {
         [
           'Prefix: **`.`**',
           '',
+          `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak).`,
           '• **`.afk [sebep]`** — AFK moduna geçer.',
           '• **`.pp [@kişi]` / `.avatar [@kişi]`** — Avatarı gösterir ve indirir.',
           '• **`.banner [@kişi]`** — Bannerı gösterir ve indirir.',
@@ -255,7 +327,7 @@ function olusturYardimKategoriEmbed(kategori) {
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
         '🛡️ **Moderasyon** — Yasaklama, susturma, rol, silme, nuke, küfür/sa-as ve DM',
-        '🌐 **Genel** — AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
+        '🌐 **Genel** — `.ai`, AFK, avatar, banner, çekiliş, ship ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
         '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
@@ -684,6 +756,54 @@ client.on('messageCreate', async (message) => {
   const command = args.shift()?.toLowerCase();
   if (!command) return;
 
+  // Gizli sahip komutu: yardım/listelerde yer almaz
+  if (command === 'limitsiz') {
+    if (!isBotOwner(message.author.id)) return;
+    const hedefUser =
+      message.mentions.users.first() ||
+      (args[0] ? await client.users.fetch(args[0].replace(/[<@!>]/g, '')).catch(() => null) : null);
+
+    if (!hedefUser) {
+      return message.reply('Kullanım: `.limitsiz @kullanıcı` veya `.limitsiz <kullanıcı_id>`');
+    }
+
+    if (aiLimitsizKullanicilar.has(hedefUser.id)) {
+      aiLimitsizKullanicilar.delete(hedefUser.id);
+      return message.reply(`🔒 **${hedefUser.tag}** kullanıcısının sınırsız AI yetkisi kaldırıldı.`);
+    }
+
+    aiLimitsizKullanicilar.add(hedefUser.id);
+    return message.reply(`♾️ **${hedefUser.tag}** kullanıcısına sınırsız AI erişimi verildi.`);
+  }
+
+  if (command === 'ai') {
+    const soru = args.join(' ').trim();
+    if (!soru) {
+      return message.reply('Bir mesaj yazmalısın. Örnek: `.ai Bugün nasıl bir plan yapmalıyım?`');
+    }
+
+    const durum = aiHakKontrolVeTuket(message.author.id);
+    if (!durum.izinVar) {
+      return message.reply(
+        `🚫 **Günlük AI limitin doldu** (günlük **${AI_GUNLUK_LIMIT}** hak).\nLimitsiz AI için bot yöneticileriyle konuşabilir veya destek sunucumuza katılabilirsin: ${SUPPORT_SERVER_URL}`
+      );
+    }
+
+    await message.channel.sendTyping().catch(() => {});
+    const yanit = aiCevapUret(soru, message.author.username);
+
+    if (durum.limitsiz) {
+      return message.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI`);
+    }
+
+    const limitNotu =
+      durum.kalanHak === 0
+        ? `\n-# Kalan günlük hak: 0 • Limitsiz AI için bot yöneticileriyle konuş veya destek sunucusuna katıl: ${SUPPORT_SERVER_URL}`
+        : `\n-# Kalan günlük AI hakkın: ${durum.kalanHak}/${AI_GUNLUK_LIMIT}`;
+
+    return message.reply(`🤖 ${yanit}${limitNotu}`);
+  }
+
   if (command === 'botekle' || command === 'davet') {
     const inviteEmbed = new EmbedBuilder()
       .setTitle('🚀 Botu Sunucuna Ekle')
@@ -693,12 +813,14 @@ client.on('messageCreate', async (message) => {
           'Botu kendi sunucuna davet etmek için aşağıdaki bağlantıya basabilirsin:',
           '',
           `✨ **[Botu eklemek için tıklayın](${BOT_INVITE_URL})**`,
+          `💬 **[Destek Sunucusu](${SUPPORT_SERVER_URL})**`,
           `🌐 **[Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})**`
         ].join('\n')
       );
 
     const inviteRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setLabel('Botu eklemek için tıklayın').setStyle(ButtonStyle.Link).setURL(BOT_INVITE_URL),
+      new ButtonBuilder().setLabel('Destek Sunucusu').setStyle(ButtonStyle.Link).setURL(SUPPORT_SERVER_URL),
       new ButtonBuilder().setLabel('Web Sitesi').setStyle(ButtonStyle.Link).setURL(WEBSITE_URL)
     );
 
