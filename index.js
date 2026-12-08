@@ -28,6 +28,12 @@ const BOT_OWNER_IDS = new Set([
 
 const AI_GUNLUK_LIMIT = 5;
 const AI_SURE_MS = 24 * 60 * 60 * 1000;
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GEMINI_MODELS = [
+  (process.env.GEMINI_MODEL || '').trim(),
+  'gemini-2.5-flash',
+  'gemini-2.0-flash'
+].filter(Boolean);
 
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
@@ -144,32 +150,72 @@ function aiHakKontrolVeTuket(userId) {
   };
 }
 
-function aiCevapUret(soru, kullaniciAdi) {
-  const temiz = soru.trim();
-  const kucuk = temiz.toLowerCase();
-
-  if (/^(selam|merhaba|sa|slm|hey|hi)\b/i.test(kucuk)) {
-    return `Selam ${kullaniciAdi}! Bugün sana nasıl yardımcı olabilirim? İstersen bir konuda fikir verebilir, soruna yanıt bulabilir ya da birlikte düşünebiliriz.`;
+async function aiCevapUret(soru, kullaniciAdi) {
+  if (!GEMINI_API_KEY) {
+    return '⚠️ `GEMINI_API_KEY` ortam değişkeni tanımlı değil. Render Environment ayarından ekleyip botu yeniden başlat.';
   }
 
-  if (/nasılsın|nasil sin|ne haber|naber/i.test(kucuk)) {
-    return `Gayet iyiyim ${kullaniciAdi}, teşekkür ederim! Sistemler tıkırında çalışıyor. Sen nasılsın, hangi konuda konuşmak istersin?`;
+  if (!GEMINI_API_KEY.startsWith('AIza')) {
+    return '⚠️ `GEMINI_API_KEY` geçerli bir Google AI Studio anahtarı (`AIza...`) gibi görünmüyor. Yeni bir Gemini API anahtarı alıp `GEMINI_API_KEY` değişkenini güncelle.';
   }
 
-  if (/kimsin|ne yaparsın|ne yaparsin|adın ne|adin ne/i.test(kucuk)) {
-    return `Ben NivaNexus'un yapay zekâ asistanıyım. Sorularını yanıtlayabilir, fikir üretebilir, metin düzenleyebilir ve günlük işlerinde sana destek olabilirim.`;
+  let sonHataMesaji = 'Bilinmeyen API hatası';
+
+  for (const model of GEMINI_MODELS) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [
+              {
+                text:
+                  'Sen NivaNexus Discord botunun yapay zekâ asistanısın. Kullanıcının sorularına (zor, teknik, mantıksal veya genel fark etmeksizin) net, doğru, samimi ve anlaşılır Türkçe yanıtlar ver. Discord mesaj sınırına uygun şekilde öz ama doyurucu yaz.'
+              }
+            ]
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: `Kullanıcı (${kullaniciAdi}): ${soru}` }]
+            }
+          ],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 900
+          }
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        sonHataMesaji = data?.error?.message || `HTTP ${response.status}`;
+        continue;
+      }
+
+      const metin = data?.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text)
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+
+      if (metin) {
+        return metin.length > 1750 ? `${metin.slice(0, 1747)}...` : metin;
+      }
+
+      sonHataMesaji = 'Model boş yanıt döndürdü';
+    } catch (err) {
+      sonHataMesaji = err?.message || 'Bağlantı hatası';
+    }
   }
 
-  if (/teşekkür|tesekkur|sağ ol|sagol|eyvallah/i.test(kucuk)) {
-    return `Rica ederim ${kullaniciAdi}! Başka bir sorunun veya üzerinde çalışmak istediğin bir konu olursa buradayım.`;
-  }
-
-  if (kucuk.endsWith('?')) {
-    const konu = temiz.replace(/\?+$/, '').trim();
-    return `Güzel soru. "${konu}" konusunda net bir bakış için önce temel noktayı ele almak en sağlıklısı: konunun amacını ve elindeki mevcut durumu netleştirdiğinde adım adım en doğru çözümü çıkarabiliriz. İstersen detayını biraz daha açabilirsin.`;
-  }
-
-  return `"${temiz}" hakkında şöyle özetleyebilirim: konuyu küçük ve uygulanabilir adımlara böldüğünde çok daha rahat ilerlersin. Önce neyi hedeflediğini belirleyip ardından sıradaki en mantıklı adımı atmak en iyi yaklaşımdır. İstersen bunu birlikte detaylandıralım.`;
+  return `⚠️ Gemini API isteği başarısız oldu (${sonHataMesaji}). Anahtar kotasını veya API erişimini kontrol et.`;
 }
 
 function durumKurallariniUygula(member) {
@@ -790,7 +836,7 @@ client.on('messageCreate', async (message) => {
     }
 
     await message.channel.sendTyping().catch(() => {});
-    const yanit = aiCevapUret(soru, message.author.username);
+    const yanit = await aiCevapUret(soru, message.author.username);
 
     if (durum.limitsiz) {
       return message.reply(`🤖 ${yanit}\n-# Erişim: Limitsiz AI`);
@@ -1390,4 +1436,3 @@ http.createServer((req, res) => {
 }).listen(PORT);
 
 client.login(process.env.DISCORD_TOKEN);
-
