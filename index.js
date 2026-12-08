@@ -74,7 +74,75 @@ function olusturAktivlikEmbed() {
 
   return new EmbedBuilder()
     .setTitle('⚡ CANLI BOT AKTİVLİK DURUMU')
-    .setColor(cevrimiciMi ?
+    .setColor(cevrimiciMi ? 0x00ff88 : 0xff0000)
+    .setDescription(
+      [
+        cevrimiciMi ? '🟢 **Durum:** Çevrimiçi (Aktiv)' : '🔴 **Durum:** Çevrimdışı / Bağlanıyor',
+        `📡 **Ping / Gecikme:** **${ping} ms**`,
+        `⏱️ **Aktiv Kalma Süresi:** **${calismaSuresi}**`,
+        `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`,
+        `🌐 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+      ].join('\n')
+    )
+    .setFooter({ text: `Son güncelleme: ${yenilemeZamani}` });
+}
+
+function olusturOwnerPanel() {
+  const embed = new EmbedBuilder()
+    .setTitle('🎛️ Bot Sahibi DM Kontrol Paneli')
+    .setColor(0x00ae86)
+    .setDescription(
+      'Komut yazmadan buradan işlem yapabilirsin:\n\n' +
+      '• **Mesaj At:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
+      '• **Mesajları Gör:** Bota gelen özel mesajları listele.\n' +
+      `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL})`
+    );
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('owner_mesaj_at_btn')
+      .setLabel('Mesaj At')
+      .setEmoji('📩')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('owner_mesajlari_gor_btn')
+      .setLabel('Mesajları Gör')
+      .setEmoji('📬')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+async function tekKullaniciyaPanelGonder(userId) {
+  const user = await client.users.fetch(userId).catch(() => null);
+  if (!user) return false;
+  return user.send(olusturOwnerPanel()).then(() => true).catch(() => false);
+}
+
+async function ownerlaraPanelGonder() {
+  for (const ownerId of BOT_OWNER_IDS) {
+    await tekKullaniciyaPanelGonder(ownerId);
+    await beklet(400);
+  }
+}
+
+async function ownerlaraBildirimGonder(icerik) {
+  for (const ownerId of BOT_OWNER_IDS) {
+    const ownerUser = await client.users.fetch(ownerId).catch(() => null);
+    if (ownerUser) {
+      await ownerUser.send(icerik).catch(() => {});
+      await beklet(300);
+    }
+  }
+}
+
+client.once('ready', async () => {
+  console.log(`Bot aktiv: ${client.user.tag}`);
+  client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
+  await ownerlaraPanelGonder();
+});
+
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isButton()) {
     if (interaction.customId === 'oneri_soyle_btn') {
