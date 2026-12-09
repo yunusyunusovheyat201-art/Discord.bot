@@ -49,6 +49,9 @@ let guardAktifSunucular = new Set();
 const guardLimitler = new Map();
 const durumKurallari = new Map();
 const tagAyarlari = new Map();
+const otorolAyarlari = new Map(); // guildId -> { uyeRoleId, botRoleId }
+const oneriHedefKanallari = new Map(); // guildId -> channelId
+const sikayetHedefKanallari = new Map(); // guildId -> channelId
 const afkKullanicilar = new Map();
 const aktifCekilisler = new Map();
 const gelenDmKutusu = [];
@@ -115,6 +118,25 @@ function davetSartiAyristir(parca) {
   if (!eslesme) return null;
   const sayi = parseInt(eslesme[1] || eslesme[2] || eslesme[3] || '0', 10);
   return sayi > 0 ? sayi : null;
+}
+
+function kanalArgumanlariniCoz(message, args) {
+  const etiketliKanallar = [...message.mentions.channels.values()];
+  const idKanallar = args
+    .map((a) => a.replace(/[<#>]/g, ''))
+    .map((id) => message.guild?.channels.cache.get(id))
+    .filter(Boolean);
+
+  const birlesik = [];
+  for (const ch of [...etiketliKanallar, ...idKanallar]) {
+    if (ch && !birlesik.some((x) => x.id === ch.id)) {
+      birlesik.push(ch);
+    }
+  }
+
+  const panelKanali = birlesik[0] || message.channel;
+  const hedefKanali = birlesik[1] || birlesik[0] || message.channel;
+  return { panelKanali, hedefKanali };
 }
 
 const client = new Client({
@@ -437,8 +459,15 @@ function olusturYardimKategoriEmbed(kategori) {
       .setColor(0xff4757)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
+          '• **`.lock` / `.kilid`** — Kanalda üyelerin yazmasını ve alt başlık açmasını kapatır.',
+          '• **`.unlock` / `.kilitac`** — Kilitlenen kanalın yazma ve alt başlık izinlerini geri açar.',
+          '• **`.otorol üye @rol`** — Yeni gelen üyelere otomatik verilecek rolü ayarlar.',
+          '• **`.otorol bot @rol`** — Yeni eklenen botlara otomatik verilecek rolü ayarlar.',
+          '• **`.öneripanel [#panelKanalı] [#hedefKanal]`** — Öneri panelini kurar ve gelenleri seçilen kanala gönderir.',
+          '• **`.şikayetpanel [#panelKanalı] [#hedefKanal]`** — Şikayet panelini kurar ve gelenleri seçilen kanala gönderir.',
+          '• **`.destekpanel [#panelKanalı]`** — Destek talebi panelini belirtilen veya mevcut kanala kurar.',
           '• **`.ban @kişi [sebep]`** — Üyeyi yasaklar.',
           '• **`.kick @kişi [sebep]`** — Üyeyi sunucudan atar.',
           '• **`.mute @kişi <süre> [sebep]`** — Susturur (`1dk`, `10m`, `2 saat`).',
@@ -461,7 +490,7 @@ function olusturYardimKategoriEmbed(kategori) {
       .setColor(0x00ae86)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
           `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak, 24 saatte bir yenilenir).`,
           '• **`.davet [@kişi]`** — Kişinin toplam davet sayısını gösterir.',
@@ -486,7 +515,7 @@ function olusturYardimKategoriEmbed(kategori) {
       .setColor(0xffa500)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
           '• **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
           '• **`.zar`** — 1 ile 6 arasında rastgele zar atar.',
@@ -502,7 +531,7 @@ function olusturYardimKategoriEmbed(kategori) {
       .setColor(0x1e90ff)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
           '• **`.hizmetler`** — Kaç sunucuda ve en çok hangi sunucuda aktif olduğunu gösterir.',
           '• **`.hizmetlersw`** — Botun bulunduğu tüm sunucuları listeler.',
@@ -519,7 +548,7 @@ function olusturYardimKategoriEmbed(kategori) {
       .setColor(0x9b59b6)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
           '• **`.ticket`** — Destek (ticket) panelini kurar.',
           '• **`.guard [aç/kapat/limit]`** — Guard paneli ve limitlerini ayarlar.',
@@ -538,7 +567,7 @@ function olusturYardimKategoriEmbed(kategori) {
       [
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
-        '🛡️ **Moderasyon** — Yasaklama, susturma, rol, silme, nuke, küfür/sa-as ve DM',
+        '🛡️ **Moderasyon** — `.lock`/`.kilid`, `.otorol üye/bot`, `.öneripanel`, `.şikayetpanel`, `.destekpanel`, ban/kick/mute ve DM',
         '🌐 **Genel** — `.ai`, `.davet`, `.davetlist`, `.davetlink`, çekiliş, AFK ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
@@ -615,6 +644,39 @@ async function ownerlaraBildirimGonder(icerik) {
   }
 }
 
+async function sunucuYetkiliKanalinaGonder(guild, fallbackChannel, metin) {
+  if (!guild) return false;
+  const kanalId =
+    oneriHedefKanallari.get(guild.id) ||
+    sikayetHedefKanallari.get(guild.id) ||
+    null;
+
+  const adayKanal =
+    (kanalId ? guild.channels.cache.get(kanalId) || (await guild.channels.fetch(kanalId).catch(() => null)) : null) ||
+    fallbackChannel;
+
+  if (adayKanal && adayKanal.isTextBased()) {
+    await adayKanal.send(metin).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+async function turOzelKanalinaGonder(guild, tur, fallbackChannel, metin) {
+  if (!guild) return false;
+  const harita = tur === 'sikayet' ? sikayetHedefKanallari : oneriHedefKanallari;
+  const kanalId = harita.get(guild.id);
+  const hedefKanal =
+    (kanalId ? guild.channels.cache.get(kanalId) || (await guild.channels.fetch(kanalId).catch(() => null)) : null) ||
+    fallbackChannel;
+
+  if (hedefKanal && hedefKanal.isTextBased()) {
+    await hedefKanal.send(metin).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
 client.once('ready', async () => {
   console.log(`Bot aktif: ${client.user.tag}`);
   client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
@@ -643,6 +705,18 @@ client.on('presenceUpdate', (_oldPresence, newPresence) => {
 });
 
 client.on('guildMemberAdd', async (member) => {
+  // Otorol sistemi (Üye ve Bot ayrı)
+  const otorol = otorolAyarlari.get(member.guild.id);
+  if (otorol) {
+    const hedefRolId = member.user.bot ? otorol.botRoleId : otorol.uyeRoleId;
+    if (hedefRolId) {
+      const rol = member.guild.roles.cache.get(hedefRolId);
+      if (rol) {
+        await member.roles.add(rol, 'NivaNexus Otorol Sistemi').catch(() => {});
+      }
+    }
+  }
+
   const tagBilgi = tagAyarlari.get(member.guild.id);
   if (tagBilgi && tagBilgi.tag && tagBilgi.roleId) {
     const gorunenAd = `${member.user.globalName || ''} ${member.user.username || ''} ${member.displayName || ''}`;
@@ -785,7 +859,7 @@ client.on('interactionCreate', async (interaction) => {
       const modal = new ModalBuilder().setCustomId('oneri_soyle_modal').setTitle('Önerinizi Söyleyin');
       const oneriInput = new TextInputBuilder()
         .setCustomId('oneri_metni')
-        .setLabel('Bot veya sunucu hakkındaki önerin')
+        .setLabel('Sunucu veya bot hakkındaki önerin')
         .setStyle(TextInputStyle.Paragraph)
         .setRequired(true);
       modal.addComponents(new ActionRowBuilder().addComponents(oneriInput));
@@ -900,10 +974,9 @@ client.on('interactionCreate', async (interaction) => {
       const sunucuAdi = interaction.guild ? interaction.guild.name : 'DM';
       onerilerListesi.push({ kullaniciTag: interaction.user.tag, kullaniciId: interaction.user.id, sunucu: sunucuAdi, metin: oneriMetni, zaman: new Date() });
 
-      await ownerlaraBildirimGonder(
-        `💡 **Yeni Öneri Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Öneri:** ${oneriMetni}`
-      );
-      return interaction.reply({ content: '✅ Önerin alındı ve bot sahiplerine iletildi.', ephemeral: true });
+      const mesajMetni = `💡 **Yeni Öneri Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Öneri:** ${oneriMetni}`;
+      await turOzelKanalinaGonder(interaction.guild, 'oneri', interaction.channel, mesajMetni);
+      return interaction.reply({ content: '✅ Önerin alındı ve sunucunun yetkili kanalına iletildi.', ephemeral: true });
     }
 
     if (interaction.customId === 'sikayet_soyle_modal') {
@@ -911,10 +984,9 @@ client.on('interactionCreate', async (interaction) => {
       const sunucuAdi = interaction.guild ? interaction.guild.name : 'DM';
       sikayetlerListesi.push({ kullaniciTag: interaction.user.tag, kullaniciId: interaction.user.id, sunucu: sunucuAdi, metin: sikayetMetni, zaman: new Date() });
 
-      await ownerlaraBildirimGonder(
-        `🚨 **Yeni Şikayet Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Şikayet:** ${sikayetMetni}`
-      );
-      return interaction.reply({ content: '✅ Şikayetin alındı ve bot sahiplerine iletildi.', ephemeral: true });
+      const mesajMetni = `🚨 **Yeni Şikayet Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Şikayet:** ${sikayetMetni}`;
+      await turOzelKanalinaGonder(interaction.guild, 'sikayet', interaction.channel, mesajMetni);
+      return interaction.reply({ content: '✅ Şikayetin alındı ve sunucunun yetkili kanalına iletildi.', ephemeral: true });
     }
   }
 
@@ -1104,6 +1176,109 @@ client.on('messageCreate', async (message) => {
 
     aiLimitsizKullanicilar.add(hedefUser.id);
     return message.reply(`♾️ **${hedefUser.tag}** kullanıcısına sınırsız AI erişimi verildi.`);
+  }
+
+  if (command === 'lock' || command === 'kilid' || command === 'kilit') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      return message.reply('Kanalları kilitlemek için **Kanalları Yönet** yetkin yok.');
+    }
+
+    const hedefKanal = message.mentions.channels.first() || message.channel;
+    if (!hedefKanal || !hedefKanal.permissionOverwrites) {
+      return message.reply('Bu kanal kilitlenemiyor.');
+    }
+
+    const guncellendi = await hedefKanal.permissionOverwrites
+      .edit(
+        message.guild.roles.everyone,
+        {
+          SendMessages: false,
+          CreatePublicThreads: false,
+          CreatePrivateThreads: false
+        },
+        { reason: `Kanal kilitleme: ${message.author.tag}` }
+      )
+      .then(() => true)
+      .catch(() => false);
+
+    if (!guncellendi) {
+      return message.reply('❌ Kanal kilitlenemedi; bota **Kanalları Yönet** / **İzinleri Yönet** yetkisi ver.');
+    }
+
+    return message.reply(
+      `🔒 ${hedefKanal} kanalı kilitlendi! Üyelerin mesaj yazması ve alt başlık (thread) oluşturması kapatıldı.`
+    );
+  }
+
+  if (command === 'unlock' || command === 'kilitac' || command === 'kilitaç' || command === 'kilit-aç') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      return message.reply('Kanal kilidini açmak için **Kanalları Yönet** yetkin yok.');
+    }
+
+    const hedefKanal = message.mentions.channels.first() || message.channel;
+    if (!hedefKanal || !hedefKanal.permissionOverwrites) {
+      return message.reply('Bu kanalın kilidi açılamıyor.');
+    }
+
+    const acildi = await hedefKanal.permissionOverwrites
+      .edit(
+        message.guild.roles.everyone,
+        {
+          SendMessages: null,
+          CreatePublicThreads: null,
+          CreatePrivateThreads: null
+        },
+        { reason: `Kanal kilidi açıldı: ${message.author.tag}` }
+      )
+      .then(() => true)
+      .catch(() => false);
+
+    if (!acildi) {
+      return message.reply('❌ Kanal kilidi açılamadı; bota **Kanalları Yönet** yetkisi ver.');
+    }
+
+    return message.reply(`🔓 ${hedefKanal} kanalının kilidi açıldı! Üyeler tekrar yazabilir ve alt başlık açabilir.`);
+  }
+
+  if (command === 'otorol') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageRoles) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('Otorol ayarlamak için **Rolleri Yönet** yetkin yok.');
+    }
+
+    const tip = args[0]?.toLowerCase();
+    if (!tip) {
+      const mevcut = otorolAyarlari.get(message.guild.id);
+      const uyeMetin = mevcut?.uyeRoleId ? `<@&${mevcut.uyeRoleId}>` : 'Ayarlanmamış';
+      const botMetin = mevcut?.botRoleId ? `<@&${mevcut.botRoleId}>` : 'Ayarlanmamış';
+      return message.reply(
+        `⚙️ **Otorol Ayarları:**\n• **Üye Otorol:** ${uyeMetin}\n• **Bot Otorol:** ${botMetin}\n\nKullanım:\n• \`.otorol üye @rol\`\n• \`.otorol bot @rol\`\n• \`.otorol kapat\``
+      );
+    }
+
+    if (tip === 'kapat' || tip === 'kapa' || tip === 'sıfırla' || tip === 'sifirla') {
+      otorolAyarlari.delete(message.guild.id);
+      return message.reply('🗑️ Sunucudaki üye ve bot otorol ayarları kapatıldı.');
+    }
+
+    const rol = message.mentions.roles.first() || message.guild.roles.cache.get(args[1]?.replace(/[<@&>]/g, ''));
+    if (!rol) {
+      return message.reply('Geçerli bir rol etiketle. Örnek: `.otorol üye @Üye` veya `.otorol bot @Bot`');
+    }
+
+    const mevcut = otorolAyarlari.get(message.guild.id) || { uyeRoleId: null, botRoleId: null };
+    if (tip === 'üye' || tip === 'uye' || tip === 'member') {
+      mevcut.uyeRoleId = rol.id;
+      otorolAyarlari.set(message.guild.id, mevcut);
+      return message.reply(`✅ **Üye otorolü** ${rol} olarak ayarlandı.`);
+    }
+
+    if (tip === 'bot' || tip === 'bots') {
+      mevcut.botRoleId = rol.id;
+      otorolAyarlari.set(message.guild.id, mevcut);
+      return message.reply(`🤖 **Bot otorolü** ${rol} olarak ayarlandı.`);
+    }
+
+    return message.reply('Kullanım: `.otorol üye @rol`, `.otorol bot @rol` veya `.otorol kapat`');
   }
 
   if (command === 'davet') {
@@ -1474,39 +1649,52 @@ client.on('messageCreate', async (message) => {
   }
 
   if (command === 'öneripanel' || command === 'oneripanel') {
-    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(message.author.id)) {
-      return message.reply('Bu paneli kurmak için sunucuyu yönet yetkin yok.');
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('Bu paneli kurmak için **Sunucuyu Yönet** yetkin yok.');
     }
-    const embed = new EmbedBuilder().setTitle('💡 Öneri Paneli').setColor(0x00ae86).setDescription('Önerini paylaşmak için **Önerinizi Söyleyin** butonuna bas.');
+    const { panelKanali, hedefKanali } = kanalArgumanlariniCoz(message, args);
+    oneriHedefKanallari.set(message.guild.id, hedefKanali.id);
+
+    const embed = new EmbedBuilder()
+      .setTitle('💡 Öneri Paneli')
+      .setColor(0x00ae86)
+      .setDescription(`Önerini paylaşmak için aşağıdaki **Önerinizi Söyleyin** butonuna bas.\n-# Öneriler ${hedefKanali} kanalına iletilir.`);
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('oneri_soyle_btn').setLabel('Önerinizi Söyleyin').setEmoji('💡').setStyle(ButtonStyle.Success)
     );
-    await message.channel.send({ embeds: [embed], components: [row] });
-    return message.delete().catch(() => {});
+    await panelKanali.send({ embeds: [embed], components: [row] });
+    return message.reply(`✅ Öneri paneli ${panelKanali} kanalına kuruldu; gelen öneriler ${hedefKanali} kanalına gönderilecek.`);
   }
 
   if (command === 'şikayetpanel' || command === 'sikayetpanel') {
-    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(message.author.id)) {
-      return message.reply('Bu paneli kurmak için sunucuyu yönet yetkin yok.');
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('Bu paneli kurmak için **Sunucuyu Yönet** yetkin yok.');
     }
-    const embed = new EmbedBuilder().setTitle('🚨 Şikayet Paneli').setColor(0xff0000).setDescription('Şikayetini bildirmek için **Şikayetinizi Söyleyin** butonuna bas.');
+    const { panelKanali, hedefKanali } = kanalArgumanlariniCoz(message, args);
+    sikayetHedefKanallari.set(message.guild.id, hedefKanali.id);
+
+    const embed = new EmbedBuilder()
+      .setTitle('🚨 Şikayet Paneli')
+      .setColor(0xff0000)
+      .setDescription(`Şikayetini bildirmek için aşağıdaki **Şikayetinizi Söyleyin** butonuna bas.\n-# Şikayetler ${hedefKanali} kanalına iletilir.`);
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sikayet_soyle_btn').setLabel('Şikayetinizi Söyleyin').setEmoji('🚨').setStyle(ButtonStyle.Danger)
     );
-    await message.channel.send({ embeds: [embed], components: [row] });
-    return message.delete().catch(() => {});
+    await panelKanali.send({ embeds: [embed], components: [row] });
+    return message.reply(`✅ Şikayet paneli ${panelKanali} kanalına kuruldu; gelen şikayetler ${hedefKanali} kanalına gönderilecek.`);
   }
 
   if (command === 'destekpanel') {
-    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(message.author.id)) {
-      return message.reply('Bu paneli kurmak için sunucuyu yönet yetkin yok.');
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('Bu paneli kurmak için **Sunucuyu Yönet** yetkin yok.');
     }
+    const { panelKanali } = kanalArgumanlariniCoz(message, args);
     const embed = new EmbedBuilder().setTitle('🎫 Destek Paneli').setColor(0x5865f2).setDescription('Özel destek kanalı açmak için **Destek Talebi Aç** butonuna bas.');
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Talebi Aç').setEmoji('🎫').setStyle(ButtonStyle.Primary)
     );
-    await message.channel.send({ embeds: [embed], components: [row] });
-    return message.delete().catch(() => {});
+    await panelKanali.send({ embeds: [embed], components: [row] });
+    return message.reply(`✅ Destek paneli ${panelKanali} kanalına kuruldu.`);
   }
 
   if (command === 'panel') {
@@ -1825,7 +2013,7 @@ client.on('messageCreate', async (message) => {
       .setColor(0xffa500)
       .setDescription(
         [
-          'Prefix: **`.`**',
+          'Önek: **`.`**',
           '',
           '🎯 **`.sayıtut`** — 1-20 arası sayı tutma oyunu (3 tahmin hakkı).',
           '🎲 **`.zar`** — 1 ile 6 arası zar atar.',
