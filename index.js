@@ -486,13 +486,13 @@ function olusturYardimKategoriEmbed(kategori) {
 
   if (kategori === 'genel') {
     return new EmbedBuilder()
-      .setTitle('🌐 Genel Komutlar')
+      .setTitle('🌐 Genel Komutları')
       .setColor(0x00ae86)
       .setDescription(
         [
           'Önek: **`.`**',
           '',
-          `• **\`.ai <mesaj>\`** — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak, 24 saatte bir yenilenir).`,
+          `• **\`.ai <mesaj>\`** (veya **DM'den direkt yaz**) — Yapay zekâ ile sohbet eder (günlük **${AI_GUNLUK_LIMIT}** hak, 24 saatte bir yenilenir).`,
           '• **`.davet [@kişi]`** — Kişinin toplam davet sayısını gösterir.',
           '• **`.davetlist`** — Sunucudaki en çok davet yapanları listeler.',
           '• **`.davetlink`** — Destek sunucusuna 1 kişi çekip sınırsız AI almak için özel davet linki üretir.',
@@ -568,7 +568,7 @@ function olusturYardimKategoriEmbed(kategori) {
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
         '🛡️ **Moderasyon** — `.lock`/`.kilid`, `.otorol üye/bot`, `.öneripanel`, `.şikayetpanel`, `.destekpanel`, ban/kick/mute ve DM',
-        '🌐 **Genel** — `.ai`, `.davet`, `.davetlist`, `.davetlink`, çekiliş, AFK ve sunucu bilgileri',
+        '🌐 **Genel** — `.ai` (veya DM AI), `.davet`, `.davetlist`, `.davetlink`, çekiliş, AFK ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
         '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
@@ -642,24 +642,6 @@ async function ownerlaraBildirimGonder(icerik) {
       await beklet(300);
     }
   }
-}
-
-async function sunucuYetkiliKanalinaGonder(guild, fallbackChannel, metin) {
-  if (!guild) return false;
-  const kanalId =
-    oneriHedefKanallari.get(guild.id) ||
-    sikayetHedefKanallari.get(guild.id) ||
-    null;
-
-  const adayKanal =
-    (kanalId ? guild.channels.cache.get(kanalId) || (await guild.channels.fetch(kanalId).catch(() => null)) : null) ||
-    fallbackChannel;
-
-  if (adayKanal && adayKanal.isTextBased()) {
-    await adayKanal.send(metin).catch(() => {});
-    return true;
-  }
-  return false;
 }
 
 async function turOzelKanalinaGonder(guild, tur, fallbackChannel, metin) {
@@ -976,7 +958,7 @@ client.on('interactionCreate', async (interaction) => {
 
       const mesajMetni = `💡 **Yeni Öneri Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Öneri:** ${oneriMetni}`;
       await turOzelKanalinaGonder(interaction.guild, 'oneri', interaction.channel, mesajMetni);
-      return interaction.reply({ content: '✅ Önerin alındı ve sunucunun yetkili kanalına iletildi.', ephemeral: true });
+      return interaction.reply({ content: '✅ Önerin alındı ve seçili hedef kanala iletildi.', ephemeral: true });
     }
 
     if (interaction.customId === 'sikayet_soyle_modal') {
@@ -986,7 +968,7 @@ client.on('interactionCreate', async (interaction) => {
 
       const mesajMetni = `🚨 **Yeni Şikayet Geldi!**\n• **Gönderen:** ${interaction.user.tag} (\`${interaction.user.id}\`)\n• **Sunucu:** ${sunucuAdi}\n• **Şikayet:** ${sikayetMetni}`;
       await turOzelKanalinaGonder(interaction.guild, 'sikayet', interaction.channel, mesajMetni);
-      return interaction.reply({ content: '✅ Şikayetin alındı ve sunucunun yetkili kanalına iletildi.', ephemeral: true });
+      return interaction.reply({ content: '✅ Şikayetin alındı ve seçili hedef kanala iletildi.', ephemeral: true });
     }
   }
 
@@ -1049,7 +1031,9 @@ client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
   if (!message.guild) {
-    const icerik = (message.content || '').trim().toLowerCase();
+    const hamMetin = (message.content || '').trim();
+    const icerik = hamMetin.toLowerCase();
+
     if (isBotOwner(message.author.id)) {
       if (icerik === `${PREFIX}panel` || icerik === 'panel') {
         const gitti = await tekKullaniciyaPanelGonder(message.author.id);
@@ -1059,10 +1043,18 @@ client.on('messageCreate', async (message) => {
     }
 
     const ekler = message.attachments.size ? `\nEkler: ${message.attachments.map((a) => a.url).join(', ')}` : '';
-    const tamMesaj = `${message.content || '(boş mesaj)'}${ekler}`;
+    const tamMesaj = `${hamMetin || '(boş mesaj)'}${ekler}`;
     gelenDmKutusu.push({ gonderenTag: message.author.tag, gonderenId: message.author.id, mesaj: tamMesaj, zaman: new Date() });
 
     await ownerlaraBildirimGonder(`📥 **Bota Yeni DM Geldi!**\n• **Gönderen:** ${message.author.tag} (\`${message.author.id}\`)\n• **Mesaj:** ${tamMesaj}`);
+
+    const aiSoru = icerik.startsWith(`${PREFIX}ai `)
+      ? hamMetin.slice(`${PREFIX}ai `.length).trim()
+      : hamMetin;
+
+    if (aiSoru) {
+      await aiIsteginiCalistirVeYanitla(message, message.author.id, message.author.username, aiSoru).catch(() => {});
+    }
     return;
   }
 
@@ -1648,7 +1640,7 @@ client.on('messageCreate', async (message) => {
     return message.reply('🔄 Sistem, durum yazısı, davet önbelleği ve durum kuralları yenilendi.');
   }
 
-  if (command === 'öneripanel' || command === 'oneripanel') {
+  if (command === 'öneripanel' || command === 'oneripanel' || command === 'önəripnel') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
       return message.reply('Bu paneli kurmak için **Sunucuyu Yönet** yetkin yok.');
     }
