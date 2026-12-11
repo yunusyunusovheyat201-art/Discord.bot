@@ -50,11 +50,13 @@ const guardLimitler = new Map();
 const durumKurallari = new Map();
 const tagAyarlari = new Map();
 const otorolAyarlari = new Map(); // guildId -> { uyeRoleId, botRoleId }
+const gelenGidenKanallari = new Map(); // guildId -> channelId
 const oneriHedefKanallari = new Map(); // guildId -> channelId
 const sikayetHedefKanallari = new Map(); // guildId -> channelId
 const afkKullanicilar = new Map();
 const aktifCekilisler = new Map();
 const gelenDmKutusu = [];
+const gonderilenBotMesajlari = []; // { messageId, channelId, guildId, targetTag, targetId, yer, mesaj, zaman }
 const onerilerListesi = [];
 const sikayetlerListesi = [];
 const aktifSayiOyunlari = new Map();
@@ -137,6 +139,58 @@ function kanalArgumanlariniCoz(message, args) {
   const panelKanali = birlesik[0] || message.channel;
   const hedefKanali = birlesik[1] || birlesik[0] || message.channel;
   return { panelKanali, hedefKanali };
+}
+
+function gonderilenBotMesajiniKaydet(sentMsg, { targetTag = null, targetId = null, yer = 'Kanal', mesaj = '' } = {}) {
+  if (!sentMsg || !sentMsg.id) return;
+  gonderilenBotMesajlari.push({
+    messageId: sentMsg.id,
+    channelId: sentMsg.channelId,
+    guildId: sentMsg.guildId || null,
+    targetTag,
+    targetId,
+    yer,
+    mesaj: (mesaj || sentMsg.content || '(embed/mesaj)').slice(0, 300),
+    zaman: new Date()
+  });
+  if (gonderilenBotMesajlari.length > 200) {
+    gonderilenBotMesajlari.shift();
+  }
+}
+
+async function botunKendiMesajiniSil(channelId, messageId) {
+  if (!channelId || !messageId) {
+    return { ok: false, sebep: 'Kanal veya mesaj ID eksik.' };
+  }
+  const channel =
+    client.channels.cache.get(channelId) ||
+    (await client.channels.fetch(channelId).catch(() => null));
+
+  if (!channel || !channel.isTextBased() || !channel.messages) {
+    return { ok: false, sebep: 'Kanal bulunamadı veya mesajlara erişilemiyor.' };
+  }
+
+  const msg =
+    channel.messages.cache.get(messageId) ||
+    (await channel.messages.fetch(messageId).catch(() => null));
+
+  if (!msg) {
+    return { ok: false, sebep: 'Mesaj bulunamadı (zaten silinmiş olabilir).' };
+  }
+
+  if (msg.author?.id !== client.user.id) {
+    return { ok: false, sebep: 'Bot yalnızca kendi gönderdiği mesajları silebilir.' };
+  }
+
+  const silindi = await msg.delete().then(() => true).catch(() => false);
+  if (!silindi) {
+    return { ok: false, sebep: 'Mesaj silinemedi (yetki veya erişim sorunu).' };
+  }
+
+  const idx = gonderilenBotMesajlari.findIndex((x) => x.messageId === messageId);
+  if (idx !== -1) gonderilenBotMesajlari.splice(idx, 1);
+
+  return { ok: true, mesaj: msg.content || '(embed/ek)' };
 }
 
 const client = new Client({
@@ -461,6 +515,8 @@ function olusturYardimKategoriEmbed(kategori) {
         [
           'Önek: **`.`**',
           '',
+          '• **`.gelen-giden kur #kanal`** — Gelen-giden kanalını ayarlar.',
+          '• **`.gelen-giden kapat`** — Gelen-giden sistemini kapatır.',
           '• **`.lock` / `.kilid`** — Kanalda üyelerin yazmasını ve alt başlık açmasını kapatır.',
           '• **`.unlock` / `.kilitac`** — Kilitlenen kanalın yazma ve alt başlık izinlerini geri açar.',
           '• **`.otorol üye @rol`** — Yeni gelen üyelere otomatik verilecek rolü ayarlar.',
@@ -554,6 +610,7 @@ function olusturYardimKategoriEmbed(kategori) {
           '• **`.guard [aç/kapat/limit]`** — Guard paneli ve limitlerini ayarlar.',
           '• **`.tagayarla`** — Tag alan üyelere rol verir ve tarar.',
           '• **`.durumayarla <isim> @rol`** — Durum → rol kuralı ekler (`.durumayarla liste` / `.durumayarla sil <isim>`).',
+          '• **`.botsil [mesajID | sonN]`** — Botun kendi gönderdiği mesajları siler.',
           '• **`.yenile`** — Komutları, durum kurallarını ve sistemi yeniler.',
           '• **`.panel`** — Bot sahibi DM kontrol panelini gönderir.'
         ].join('\n')
@@ -567,11 +624,11 @@ function olusturYardimKategoriEmbed(kategori) {
       [
         'Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
-        '🛡️ **Moderasyon** — `.lock`/`.kilid`, `.otorol üye/bot`, `.öneripanel`, `.şikayetpanel`, `.destekpanel`, ban/kick/mute ve DM',
+        '🛡️ **Moderasyon** — `.gelen-giden`, `.lock`/`.kilid`, `.otorol üye/bot`, `.öneripanel`, `.şikayetpanel`, `.destekpanel`, ban/kick/mute ve DM',
         '🌐 **Genel** — `.ai` (veya DM AI), `.davet`, `.davetlist`, `.davetlink`, çekiliş, AFK ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
-        '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol ve yenileme',
+        '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol, mesaj silme ve yenileme',
         '',
         `🔗 [Botu Sunucuna Ekle](${BOT_INVITE_URL}) • 🌐 [nivanexus.vercel.app](${WEBSITE_URL})`
       ].join('\n')
@@ -600,22 +657,28 @@ function olusturOwnerPanel() {
     .setColor(0x00ae86)
     .setDescription(
       'Komut yazmadan buradan işlem yapabilirsin:\n\n' +
-      '• **Mesaj At:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
-      '• **Mesajları Gör:** Bota gelen özel mesajları listele.\n' +
+      '• **Mesaj at:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
+      '• **Mesajları gör:** Bota gelen özel mesajları listele.\n' +
+      '• **Gönderiləni sil:** Botun gönderdiyi mesajı Mesaj ID (veya son/hepsi) ile sil.\n' +
       `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL})`
     );
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('owner_mesaj_at_btn')
-      .setLabel('Mesaj At')
+      .setLabel('Mesaj at')
       .setEmoji('📩')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('owner_mesajlari_gor_btn')
-      .setLabel('Mesajları Gör')
+      .setLabel('Mesajları gör')
       .setEmoji('📬')
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('owner_gonderileni_sil_btn')
+      .setLabel('Mesaj sil')
+      .setEmoji('🗑️')
+      .setStyle(ButtonStyle.Danger)
   );
 
   return { embeds: [embed], components: [row] };
@@ -653,8 +716,11 @@ async function turOzelKanalinaGonder(guild, tur, fallbackChannel, metin) {
     fallbackChannel;
 
   if (hedefKanal && hedefKanal.isTextBased()) {
-    await hedefKanal.send(metin).catch(() => {});
-    return true;
+    const gonderilen = await hedefKanal.send(metin).catch(() => null);
+    if (gonderilen) {
+      gonderilenBotMesajiniKaydet(gonderilen, { yer: `${guild.name} • #${hedefKanal.name || 'kanal'}`, mesaj: metin });
+    }
+    return Boolean(gonderilen);
   }
   return false;
 }
@@ -686,6 +752,37 @@ client.on('presenceUpdate', (_oldPresence, newPresence) => {
   }
 });
 
+client.on('guildMemberRemove', async (member) => {
+  try {
+    const kanalId = gelenGidenKanallari.get(member.guild.id);
+    if (!kanalId) return;
+    const kanal =
+      member.guild.channels.cache.get(kanalId) ||
+      (await member.guild.channels.fetch(kanalId).catch(() => null));
+    if (!kanal || !kanal.isTextBased()) return;
+
+    const ayrilanAvatar = member.user?.displayAvatarURL?.({ dynamic: true, size: 1024 });
+    const gidenEmbed = new EmbedBuilder()
+      .setColor(0xff4757)
+      .setTitle('📤 Üye Ayrıldı')
+      .setDescription(`Güle güle **@${member.user?.username || member.id}**. Sunucumuzda **${member.guild.memberCount}** kişi kaldı.`)
+      .setThumbnail(ayrilanAvatar || null)
+      .setTimestamp();
+
+    const gidenMesaj = await kanal.send({
+      content: `📤 **@${member.user?.username || member.id}** sunucudan ayrıldı. Sunucumuzda **${member.guild.memberCount}** kişi kaldı.`,
+      embeds: [gidenEmbed]
+    }).catch(() => null);
+
+    if (gidenMesaj) {
+      gonderilenBotMesajiniKaydet(gidenMesaj, {
+        yer: `${member.guild.name} • #${kanal.name || 'gelen-giden'}`,
+        mesaj: gidenMesaj.content
+      });
+    }
+  } catch {}
+});
+
 client.on('guildMemberAdd', async (member) => {
   // Otorol sistemi (Üye ve Bot ayrı)
   const otorol = otorolAyarlari.get(member.guild.id);
@@ -708,65 +805,110 @@ client.on('guildMemberAdd', async (member) => {
     }
   }
 
+  let davetEdenUser = null;
+  let davetEdenId = null;
+
   try {
     const oncekiDavetler = sunucuDavetOnbellegi.get(member.guild.id) || new Map();
     const guncelDavetler = await member.guild.invites.fetch().catch(() => null);
-    if (!guncelDavetler) return;
 
     let kullanilanDavet = null;
-    for (const [code, inv] of guncelDavetler) {
-      const eskiKullanim = oncekiDavetler.get(code) || 0;
-      if ((inv.uses || 0) > eskiKullanim) {
-        kullanilanDavet = inv;
-        break;
-      }
-    }
-
-    if (!kullanilanDavet) {
-      for (const [code, kayit] of ozelDavetKodlari.entries()) {
-        if (kayit.guildId === member.guild.id && !guncelDavetler.has(code)) {
-          kullanilanDavet = { code };
+    if (guncelDavetler) {
+      for (const [code, inv] of guncelDavetler) {
+        const eskiKullanim = oncekiDavetler.get(code) || 0;
+        if ((inv.uses || 0) > eskiKullanim) {
+          kullanilanDavet = inv;
           break;
+        }
+      }
+
+      if (!kullanilanDavet) {
+        for (const [code, kayit] of ozelDavetKodlari.entries()) {
+          if (kayit.guildId === member.guild.id && !guncelDavetler.has(code)) {
+            kullanilanDavet = { code };
+            break;
+          }
         }
       }
     }
 
     await sunucuDavetleriniSenkronizeEt(member.guild);
 
-    if (!kullanilanDavet) return;
+    if (kullanilanDavet) {
+      const kayit = ozelDavetKodlari.get(kullanilanDavet.code);
+      davetEdenId = kayit?.inviterId || kullanilanDavet.inviter?.id || null;
+      if (davetEdenId) {
+        davetEdenUser = await client.users.fetch(davetEdenId).catch(() => kullanilanDavet.inviter || null);
+      }
 
-    const kayit = ozelDavetKodlari.get(kullanilanDavet.code);
-    const davetEdenId = kayit?.inviterId || kullanilanDavet.inviter?.id;
-    if (davetEdenId && davetEdenId !== member.id) {
-      kullaniciDavetArtir(member.guild.id, davetEdenId, 1);
+      if (davetEdenId && davetEdenId !== member.id) {
+        kullaniciDavetArtir(member.guild.id, davetEdenId, 1);
+      }
+
+      if (kayit && kayit.inviterId !== member.id) {
+        ozelDavetKodlari.delete(kullanilanDavet.code);
+        kullaniciDavetKodu.delete(kayit.inviterId);
+        aiLimitsizKullanicilar.add(kayit.inviterId);
+
+        const bildirimKanali =
+          client.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
+          (await client.channels.fetch(LIMITSIZ_BILDIRIM_KANAL_ID).catch(() => null));
+
+        if (bildirimKanali && bildirimKanali.isTextBased()) {
+          await bildirimKanali
+            .send(
+              `🎉 **Otomatik Limitsiz AI Aktif Edildi!**\n• **Davet Eden:** <@${kayit.inviterId}> (\`${kayit.inviterId}\`)\n• **Katılan Üye:** ${member.user.tag} (\`${member.id}\`)\n• **Durum:** Destek sunucusuna 1 davet tamamladığı için sınırsız AI erişimi otomatik verildi.`
+            )
+            .catch(() => {});
+        }
+
+        const refEdenUser = await client.users.fetch(kayit.inviterId).catch(() => null);
+        if (refEdenUser) {
+          await refEdenUser
+            .send(
+              `♾️ Tebrikler! Özel davet linkinle **${member.user.tag}** destek sunucusuna katıldı ve hesabına **Limitsiz AI** otomatik tanımlandı!`
+            )
+            .catch(() => {});
+        }
+      }
     }
+  } catch {}
 
-    if (!kayit) return;
-    if (kayit.inviterId === member.id) return;
+  // Gelen-Giden Kanalına Fotolu Hoş Geldin Mesajı
+  try {
+    const gelenKanalId = gelenGidenKanallari.get(member.guild.id);
+    if (gelenKanalId) {
+      const gelenKanal =
+        member.guild.channels.cache.get(gelenKanalId) ||
+        (await member.guild.channels.fetch(gelenKanalId).catch(() => null));
 
-    ozelDavetKodlari.delete(kullanilanDavet.code);
-    kullaniciDavetKodu.delete(kayit.inviterId);
-    aiLimitsizKullanicilar.add(kayit.inviterId);
+      if (gelenKanal && gelenKanal.isTextBased()) {
+        const uyeSayisi = member.guild.memberCount || 0;
+        const davetEdenEtiket = davetEdenUser ? `@${davetEdenUser.username}` : '@Bilinmiyor';
+        const hosgeldinMetni = `Hoşgeldin @${member.user.username}. Seninle birlikte [${uyeSayisi}] kişi olduk . Seni davet eden ${davetEdenEtiket}`;
+        const avatarUrl = member.user.displayAvatarURL({ dynamic: true, size: 1024 });
 
-    const bildirimKanali =
-      client.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
-      (await client.channels.fetch(LIMITSIZ_BILDIRIM_KANAL_ID).catch(() => null));
+        const hosgeldinEmbed = new EmbedBuilder()
+          .setColor(0x00ae86)
+          .setTitle('📥 Yeni Üye Katıldı!')
+          .setDescription(hosgeldinMetni)
+          .setImage(avatarUrl)
+          .setThumbnail(avatarUrl)
+          .setFooter({ text: `${member.guild.name} • Gelen-Giden Sistemi` })
+          .setTimestamp();
 
-    if (bildirimKanali && bildirimKanali.isTextBased()) {
-      await bildirimKanali
-        .send(
-          `🎉 **Otomatik Limitsiz AI Aktif Edildi!**\n• **Davet Eden:** <@${kayit.inviterId}> (\`${kayit.inviterId}\`)\n• **Katılan Üye:** ${member.user.tag} (\`${member.id}\`)\n• **Durum:** Destek sunucusuna 1 davet tamamladığı için sınırsız AI erişimi otomatik verildi.`
-        )
-        .catch(() => {});
-    }
+        const gonderilenHosgeldin = await gelenKanal.send({
+          content: hosgeldinMetni,
+          embeds: [hosgeldinEmbed]
+        }).catch(() => null);
 
-    const davetEdenUser = await client.users.fetch(kayit.inviterId).catch(() => null);
-    if (davetEdenUser) {
-      await davetEdenUser
-        .send(
-          `♾️ Tebrikler! Özel davet linkinle **${member.user.tag}** destek sunucusuna katıldı ve hesabına **Limitsiz AI** otomatik tanımlandı!`
-        )
-        .catch(() => {});
+        if (gonderilenHosgeldin) {
+          gonderilenBotMesajiniKaydet(gonderilenHosgeldin, {
+            yer: `${member.guild.name} • #${gelenKanal.name || 'gelen-giden'}`,
+            mesaj: hosgeldinMetni
+          });
+        }
+      }
     }
   } catch {}
 });
@@ -1013,6 +1155,27 @@ client.on('interactionCreate', async (interaction) => {
       const listeEmbed = new EmbedBuilder().setTitle(`📬 Bota Gelen Mesajlar (${gelenDmKutusu.length})`).setColor(0x00ae86).setDescription(satirlar.join('\n\n').slice(0, 4000));
       return interaction.reply({ embeds: [listeEmbed] });
     }
+
+    if (interaction.customId === 'owner_gonderileni_sil_btn') {
+      const modal = new ModalBuilder().setCustomId('owner_gonderileni_sil_modal').setTitle('Bot Mesajını Sil');
+      const kanalIdInput = new TextInputBuilder()
+        .setCustomId('silinecek_kanal_id')
+        .setLabel('Kanal veya DM Kanal ID (boşsa son kayıttan alır)')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false);
+      const mesajIdInput = new TextInputBuilder()
+        .setCustomId('silinecek_mesaj_id')
+        .setLabel('Mesaj ID (veya "son")')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(kanalIdInput),
+        new ActionRowBuilder().addComponents(mesajIdInput)
+      );
+
+      return interaction.showModal(modal).catch(() => {});
+    }
   }
 
   if (interaction.isModalSubmit() && interaction.customId === 'owner_mesaj_at_modal') {
@@ -1021,9 +1184,53 @@ client.on('interactionCreate', async (interaction) => {
     const hedefKullanici = await client.users.fetch(hedefId).catch(() => null);
     if (!hedefKullanici) return interaction.reply({ content: '❌ Bu ID ile kullanıcı bulunamadı.' });
 
-    const gonderildi = await hedefKullanici.send(gonderilecekMesaj).then(() => true).catch(() => false);
-    if (!gonderildi) return interaction.reply({ content: `❌ **${hedefKullanici.tag}** kullanıcısına DM gönderilemedi.` });
-    return interaction.reply({ content: `✅ **${hedefKullanici.tag}** (\`${hedefKullanici.id}\`) kullanıcısına DM gönderildi.` });
+    const gonderilen = await hedefKullanici.send(gonderilecekMesaj).catch(() => null);
+    if (!gonderilen) return interaction.reply({ content: `❌ **${hedefKullanici.tag}** kullanıcısına DM gönderilemedi.` });
+    gonderilenBotMesajiniKaydet(gonderilen, {
+      targetTag: hedefKullanici.tag,
+      targetId: hedefKullanici.id,
+      yer: `DM (${hedefKullanici.tag})`,
+      mesaj: gonderilecekMesaj
+    });
+    return interaction.reply({
+      content: `✅ **${hedefKullanici.tag}** (\`${hedefKullanici.id}\`) kullanıcısına DM gönderildi.\n• **Mesaj ID:** \`${gonderilen.id}\``
+    });
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId === 'owner_gonderileni_sil_modal') {
+    let kanalId = interaction.fields.getTextInputValue('silinecek_kanal_id').trim();
+    const mesajIdGirisi = interaction.fields.getTextInputValue('silinecek_mesaj_id').trim();
+
+    if (mesajIdGirisi.toLowerCase() === 'son') {
+      const sonKayit = gonderilenBotMesajlari[gonderilenBotMesajlari.length - 1];
+      if (!sonKayit) {
+        return interaction.reply({ content: '❌ Silinecek kayıtlı son bot mesajı bulunamadı.' });
+      }
+      const sonuc = await botunKendiMesajiniSil(kanalId || sonKayit.channelId, sonKayit.messageId);
+      return interaction.reply(
+        sonuc.ok
+          ? `🗑️ Botun gönderdiği son mesaj silindi (\`${sonKayit.messageId}\`).`
+          : `❌ Silinemedi: ${sonuc.sebep}`
+      );
+    }
+
+    if (!kanalId) {
+      const eslesen = [...gonderilenBotMesajlari].reverse().find((x) => x.messageId === mesajIdGirisi);
+      if (eslesen) kanalId = eslesen.channelId;
+    }
+
+    if (!kanalId) {
+      return interaction.reply({
+        content: '❌ Kanal ID bulunamadı. Mesaj ID ile birlikte **Kanal / DM Kanal ID** girin.'
+      });
+    }
+
+    const sonuc = await botunKendiMesajiniSil(kanalId, mesajIdGirisi);
+    return interaction.reply(
+      sonuc.ok
+        ? `🗑️ Botun gönderdiği mesaj silindi (\`${mesajIdGirisi}\`).`
+        : `❌ Silinemedi: ${sonuc.sebep}`
+    );
   }
 });
 
@@ -1150,6 +1357,99 @@ client.on('messageCreate', async (message) => {
   const args = message.content.slice(PREFIX.length).trim().split(/\s+/);
   const command = args.shift()?.toLowerCase();
   if (!command) return;
+
+  if (command === 'gelen-giden' || command === 'gelengiden' || command === 'gələn-gedən' || command === 'gələngedən') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels) && !message.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
+      return message.reply('Gelen-giden sistemini ayarlamak için **Kanalları Yönet** veya **Sunucuyu Yönet** yetkin yok.');
+    }
+
+    const alt = (args[0] || '').toLowerCase();
+    if (!alt) {
+      const mevcutKanalId = gelenGidenKanallari.get(message.guild.id);
+      const durumMetin = mevcutKanalId ? `<#${mevcutKanalId}> (Aktif)` : 'Kapalı / Ayarlanmamış';
+      return message.reply(
+        `📥📤 **Gelen-Giden Durumu:** **${durumMetin}**\nKullanım:\n• \`.gelen-giden kur #kanal\`\n• \`.gelen-giden kapat\``
+      );
+    }
+
+    if (alt === 'kapat' || alt === 'kapa' || alt === 'sil' || alt === 'sıfırla') {
+      gelenGidenKanallari.delete(message.guild.id);
+      return message.reply('🗑️ Sunucudaki gelen-giden kanalı ve sistemi tamamen kapatıldı.');
+    }
+
+    if (alt === 'kur' || alt === 'ayarla' || alt === 'aç' || alt === 'ac') {
+      const { panelKanali } = kanalArgumanlariniCoz(message, args.slice(1));
+      if (!panelKanali || !panelKanali.isTextBased()) {
+        return message.reply('Geçerli bir metin kanalı etiketle. Örnek: `.gelen-giden kur #gelen-giden`');
+      }
+      gelenGidenKanallari.set(message.guild.id, panelKanali.id);
+      return message.reply(`✅ Gelen-giden sistemi ${panelKanali} kanalına kuruldu!`);
+    }
+
+    return message.reply('Kullanım: `.gelen-giden kur #kanal` veya `.gelen-giden kapat`');
+  }
+
+  if (command === 'botsil' || command === 'özsil' || command === 'ozsil') {
+    if (!isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
+    }
+
+    const ilkArg = (args[0] || '').toLowerCase();
+
+    if (ilkArg === 'liste') {
+      if (gonderilenBotMesajlari.length === 0) {
+        return message.reply('📭 Kayıtlı gönderilmiş bot mesajı bulunmuyor.');
+      }
+      const sonListe = gonderilenBotMesajlari.slice(-10).reverse();
+      const satirlar = sonListe.map((k, idx) => {
+        const hedefBilgi = k.targetTag ? ` → **${k.targetTag}**` : '';
+        return `**${idx + 1}.** Mesaj ID: \`${k.messageId}\` | Kanal ID: \`${k.channelId}\` (${k.yer}${hedefBilgi})\n> ${k.mesaj.slice(0, 70)}`;
+      });
+      const embed = new EmbedBuilder()
+        .setTitle('🗑️ Botun Gönderdiği Son Mesajlar')
+        .setColor(0xff4757)
+        .setDescription(satirlar.join('\n\n').slice(0, 4000));
+      return message.reply({ embeds: [embed] });
+    }
+
+    if (!ilkArg) {
+      const sonKanalMesaji = message.channel.messages.cache
+        .filter((m) => m.author?.id === client.user.id && m.id !== message.id)
+        .last();
+      if (!sonKanalMesaji) {
+        return message.reply('Kullanım: `.botsil <mesajID>`, `.botsil son <sayı>` veya `.botsil liste`');
+      }
+      const sonuc = await botunKendiMesajiniSil(message.channel.id, sonKanalMesaji.id);
+      return message.reply(sonuc.ok ? '🗑️ Bu kanaldaki son bot mesajım silindi.' : `❌ ${sonuc.sebep}`);
+    }
+
+    if (ilkArg === 'son') {
+      const adet = Math.min(20, Math.max(1, parseInt(args[1], 10) || 1));
+      const fetched = await message.channel.messages.fetch({ limit: 50 }).catch(() => null);
+      if (!fetched) return message.reply('❌ Kanal mesajları okunamadı.');
+
+      const kendiMesajlarim = [...fetched.values()]
+        .filter((m) => m.author?.id === client.user.id && m.id !== message.id)
+        .slice(0, adet);
+
+      let silinen = 0;
+      for (const m of kendiMesajlarim) {
+        const res = await botunKendiMesajiniSil(m.channelId, m.id);
+        if (res.ok) silinen++;
+      }
+      return message.reply(`🗑️ Bu kanalda botun gönderdiği **${silinen}** mesaj silindi.`);
+    }
+
+    const hedefMesajId = args[1] && /^\d{15,22}$/.test(args[1]) ? args[1] : args[0];
+    const hedefKanalId = args[1] && /^\d{15,22}$/.test(args[1]) && /^\d{15,22}$/.test(args[0]) ? args[0] : message.channel.id;
+
+    const sonuc = await botunKendiMesajiniSil(hedefKanalId, hedefMesajId);
+    return message.reply(
+      sonuc.ok
+        ? `🗑️ Botun gönderdiği mesaj silindi (\`${hedefMesajId}\`).`
+        : `❌ Silinemedi: ${sonuc.sebep}`
+    );
+  }
 
   if (command === 'limitsiz') {
     if (!isBotOwner(message.author.id)) return;
@@ -1654,7 +1954,8 @@ client.on('messageCreate', async (message) => {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('oneri_soyle_btn').setLabel('Önerinizi Söyleyin').setEmoji('💡').setStyle(ButtonStyle.Success)
     );
-    await panelKanali.send({ embeds: [embed], components: [row] });
+    const panelMsg = await panelKanali.send({ embeds: [embed], components: [row] }).catch(() => null);
+    if (panelMsg) gonderilenBotMesajiniKaydet(panelMsg, { yer: `${message.guild.name} • #${panelKanali.name}`, mesaj: 'Öneri Paneli' });
     return message.reply(`✅ Öneri paneli ${panelKanali} kanalına kuruldu; gelen öneriler ${hedefKanali} kanalına gönderilecek.`);
   }
 
@@ -1672,7 +1973,8 @@ client.on('messageCreate', async (message) => {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sikayet_soyle_btn').setLabel('Şikayetinizi Söyleyin').setEmoji('🚨').setStyle(ButtonStyle.Danger)
     );
-    await panelKanali.send({ embeds: [embed], components: [row] });
+    const panelMsg = await panelKanali.send({ embeds: [embed], components: [row] }).catch(() => null);
+    if (panelMsg) gonderilenBotMesajiniKaydet(panelMsg, { yer: `${message.guild.name} • #${panelKanali.name}`, mesaj: 'Şikayet Paneli' });
     return message.reply(`✅ Şikayet paneli ${panelKanali} kanalına kuruldu; gelen şikayetler ${hedefKanali} kanalına gönderilecek.`);
   }
 
@@ -1685,7 +1987,8 @@ client.on('messageCreate', async (message) => {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Talebi Aç').setEmoji('🎫').setStyle(ButtonStyle.Primary)
     );
-    await panelKanali.send({ embeds: [embed], components: [row] });
+    const panelMsg = await panelKanali.send({ embeds: [embed], components: [row] }).catch(() => null);
+    if (panelMsg) gonderilenBotMesajiniKaydet(panelMsg, { yer: `${message.guild.name} • #${panelKanali.name}`, mesaj: 'Destek Paneli' });
     return message.reply(`✅ Destek paneli ${panelKanali} kanalına kuruldu.`);
   }
 
@@ -1714,9 +2017,14 @@ client.on('messageCreate', async (message) => {
       let basarisiz = 0;
 
       for (const [, uye] of uyeler) {
-        const gonderildi = await uye.send(`📩 **${message.guild.name}** sunucusundan mesaj:\n\n${duyuruMesaji}`).then(() => true).catch(() => false);
-        if (gonderildi) basarili++;
-        else basarisiz++;
+        const metin = `📩 **${message.guild.name}** sunucusundan mesaj:\n\n${duyuruMesaji}`;
+        const gonderilen = await uye.send(metin).catch(() => null);
+        if (gonderilen) {
+          basarili++;
+          gonderilenBotMesajiniKaydet(gonderilen, { targetTag: uye.user.tag, targetId: uye.id, yer: `DM (${uye.user.tag})`, mesaj: duyuruMesaji });
+        } else {
+          basarisiz++;
+        }
         await beklet(800);
       }
 
@@ -1734,9 +2042,14 @@ client.on('messageCreate', async (message) => {
 
     for (const [, uye] of etiketlenenUyeler) {
       if (uye.user.bot) continue;
-      const gonderildi = await uye.send(`📩 **${message.guild.name}** sunucusundan mesaj:\n\n${ozelMesaj}`).then(() => true).catch(() => false);
-      if (gonderildi) basarili++;
-      else basarisiz++;
+      const metin = `📩 **${message.guild.name}** sunucusundan mesaj:\n\n${ozelMesaj}`;
+      const gonderilen = await uye.send(metin).catch(() => null);
+      if (gonderilen) {
+        basarili++;
+        gonderilenBotMesajiniKaydet(gonderilen, { targetTag: uye.user.tag, targetId: uye.id, yer: `DM (${uye.user.tag})`, mesaj: ozelMesaj });
+      } else {
+        basarisiz++;
+      }
     }
 
     return message.reply(`✅ İşlem bitti. Gönderilen: **${basarili}**, gönderilemeyen: **${basarisiz}**.`);
