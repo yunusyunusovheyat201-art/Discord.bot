@@ -2392,12 +2392,12 @@ http.createServer((req, res) => {
   res.end('Bot aktif');
 }).listen(PORT);
 
-client.on('error', (err) => {
-  console.error('CLIENT ERROR:', err);
+client.on('debug', (info) => {
+  console.log('DJS DEBUG:', info);
 });
 
-client.on('warn', (info) => {
-  console.warn('CLIENT WARN:', info);
+client.on('error', (err) => {
+  console.error('CLIENT ERROR:', err);
 });
 
 console.log('LOGIN DENENIYOR, TOKEN VAR MI:', Boolean(process.env.DISCORD_TOKEN));
