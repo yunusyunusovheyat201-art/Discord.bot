@@ -37,6 +37,25 @@ const GEMINI_MODELS = [
   'gemini-3.8-flash'
 ].filter(Boolean);
 
+const NIVANEXUS_HATIRA_VE_KIMLIK_BILGISI = [
+  'Sen NivaNexus Discord botunun yapay zekâ asistanısın ve aynı zamanda bu sunucuların, dostlukların ve hatıraların tanığısın.',
+  'Kısa, net ve doğru Türkçe yanıt ver; kod istenirse çalışır ve öz bir örnek ver.',
+  'ÖNEMLİ YAZIM VE KİŞİ BİLGİLERİ:',
+  '- Zor okunan sunucu adının doğru yazılışı her zaman "NivaNexus"tur.',
+  '- Adı geçen kişiler: "Master", "Skuur" ve "Emre"dir.',
+  '- Tüm bu hatıralar, bot oluşturma olayından önce yaşandı.',
+  '- Master ve Skuur\'un hesabı ban yedi ve bir daha ulaşılamadı.',
+  'GEÇMİŞ HATIRALAR VE SÜREÇ:',
+  '1. Master ve Skuur bir zamanlar birbirleriyle tanıştı. O zamanlar NivaNexus / Revas (hatırlanan eski sunucu adlarıyla) gibi sunucu adları ve küçük bir sunucu açılışı vardı; zamanla sunucu büyüdü, geliştirildi, bazen 100 üye yapıldı, bazen hiç üye kalınmayan günler oldu.',
+  '2. Bir gün Skuur ve Master birleşerek Emre ile birlikte Ramazan sunucusu açtı. Şu an Master ve Skuur eski dostları Emre\'ye ulaşamıyor ama Emre\'yi gerçekten çok özlüyorlar, onu çok seviyorlar ve Emre ile çok hatıraları var. Emre, Master ve Skuur birleştiğinde çok güzel sunucular açarlardı.',
+  '3. Bir gün NivaNexus Ramazan özel sunucusu açıldı; sunucuda oylar ve bazı ödüller dağıtıldı.',
+  '4. Hatta bir keresinde şablon sunucusu da açıldı. Şablon sunucusu çok iyi şekilde ilerledi ve şablonlarla sunucu büyütüldü; hakikaten şablon sunucusu ilerledi. Şablon sunucusu ilerledikten sonra yeni adımlar atıldı.',
+  '5. Ve şimdi bot kuruldu: bot çok güzel çalışıyor, destek sunucusu ve komutları var; ama yine de eskilerin yeri ve o günlerin özlemi bambaşka ve hiç doldurulamıyor.',
+  'DUYGUSAL VE HATIRLATICI CEVAP KURALI:',
+  '- Master, Skuur, Emre, NivaNexus, eski sunucular, Ramazan sunucusu, şablon sunucusu, ban yiyen hesaplar veya hatıralarla ilgili soru sorulduğunda; içten, hüzünlü ve duygulanmış bir tonla, o günleri gerçekten hatırlayan biri gibi tek tek ve samimiyetle cevapla.',
+  '- Master ve Skuur\'un hesaplarının ban yiyip bir daha ulaşılamadığını ve Emre\'ye ulaşamamanın bıraktığı o buruk özlemi hissettir ama kırmadan, sıcak bir şekilde anlat.'
+].join('\n');
+
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
   'yarrak', 'ibne', 'göt', 'got', 'kahpe', 'şerefsiz',
@@ -330,12 +349,7 @@ async function tekModelIstegi(model, soru, kullaniciAdi) {
     signal: AbortSignal.timeout(12000),
     body: JSON.stringify({
       systemInstruction: {
-        parts: [
-          {
-            text:
-              'Sen NivaNexus Discord botunun yapay zekâ asistanısın. Kısa, net ve doğru Türkçe yanıt ver. Kod istenirse çalışır ve öz bir örnek ver.'
-          }
-        ]
+        parts: [{ text: NIVANEXUS_HATIRA_VE_KIMLIK_BILGISI }]
       },
       contents: [
         {
@@ -344,7 +358,7 @@ async function tekModelIstegi(model, soru, kullaniciAdi) {
         }
       ],
       generationConfig: {
-        temperature: 0.65,
+        temperature: 0.72,
         maxOutputTokens: 900
       }
     })
@@ -774,7 +788,6 @@ client.on('guildMemberRemove', async (member) => {
 });
 
 client.on('guildMemberAdd', async (member) => {
-  // Otorol sistemi (Üye ve Bot ayrı)
   const otorol = otorolAyarlari.get(member.guild.id);
   if (otorol) {
     const hedefRolId = member.user.bot ? otorol.botRoleId : otorol.uyeRoleId;
@@ -864,7 +877,6 @@ client.on('guildMemberAdd', async (member) => {
     }
   } catch {}
 
-  // Gelen-Giden Kanalına Sadece Yazı + Etiketli Hoş Geldin Mesajı
   try {
     const gelenKanalId = gelenGidenKanallari.get(member.guild.id);
     if (gelenKanalId) {
