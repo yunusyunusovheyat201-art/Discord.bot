@@ -28,6 +28,10 @@ const BOT_OWNER_IDS = new Set([
   '1495106035369644092'
 ]);
 
+const GIZLI_ANILAR_METNI = [
+  '2. Master canım dostum öz kardeşım gibi sevdiğim dostumla tanışma anım. Yıl 2025 2024 arası bir owo rewards sunucusunda başvuru formu ile tanıştılar. Ve ömürlük arkadaş oldular 2\'dost herşeye ortak olup bütün herşeyi yeniden yapmaya başladılar ve bazi bizi çekemeyen bazi şerefsizler yüzünden yine aynı 1. anımızdada anlattığım gibi döngü yaşandı, tam herşey bitti derkenn yeniden yükselışe geçtık 1 tane owo rewards sunucususunu devraldık oradada etkınlıkler çekilişler 0-0 vsler atip eğlencelı anılar eğlenceli sunucu yapmaya çaliştik amma vekalin, discordu ordan sonra bıraktık 3 ay sonra geri geldğımızde eskilerden 1 kırıntı bile yoktu halada pes etmedık. ETMEYECEĞİZDEnivanexus adli şablon sunucumuz 1 günde 100 kışılık yaptık sunucu sahıbı skurun hesabı kalıcı yasaklandı ve sunucu tamamen çöp oldu emeklerımız herşeyımız gitti, ama pes etmedık NivaNexus owo rewards açtık. Tuttu master arkadaşımı çekemeyenler hesapına girip sunucuyu devraldılar herşey bitti diyecekken. Emre adlı arkadaşımız ortaya girdi 500+ üyeden fazla olan sunuculari devralip kariyerımıze devam ettık yine aynı şeyler yine aynı döngü herkes bikmişti, 5 ay discord platforumuna ara verdıkden sonra NivaNexus bot destek sunucusu tekrardan sızın ile. Ama tek sorun emeğımızın hakkı verimemesiydi. Yinede pes etmek yok.'
+].join('\n');
+
 const AI_GUNLUK_LIMIT = 5;
 const AI_SURE_MS = 24 * 60 * 60 * 1000;
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
@@ -36,25 +40,6 @@ const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash'
 ].filter(Boolean);
-
-const NIVANEXUS_HATIRA_VE_KIMLIK_BILGISI = [
-  'Sen NivaNexus Discord botunun yapay zekâ asistanısın ve aynı zamanda bu sunucuların, dostlukların ve hatıraların tanığısın.',
-  'Kısa, net ve doğru Türkçe yanıt ver; kod istenirse çalışır ve öz bir örnek ver.',
-  'ÖNEMLİ YAZIM VE KİŞİ BİLGİLERİ:',
-  '- Zor okunan sunucu adının doğru yazılışı her zaman "NivaNexus"tur.',
-  '- Adı geçen kişiler: "Master", "Skuur" ve "Emre"dir.',
-  '- Tüm bu hatıralar, bot oluşturma olayından önce yaşandı.',
-  '- Master ve Skuur\'un hesabı ban yedi ve bir daha ulaşılamadı.',
-  'GEÇMİŞ HATIRALAR VE SÜREÇ:',
-  '1. Master ve Skuur bir zamanlar birbirleriyle tanıştı. O zamanlar NivaNexus / Revas (hatırlanan eski sunucu adlarıyla) gibi sunucu adları ve küçük bir sunucu açılışı vardı; zamanla sunucu büyüdü, geliştirildi, bazen 100 üye yapıldı, bazen hiç üye kalınmayan günler oldu.',
-  '2. Bir gün Skuur ve Master birleşerek Emre ile birlikte Ramazan sunucusu açtı. Şu an Master ve Skuur eski dostları Emre\'ye ulaşamıyor ama Emre\'yi gerçekten çok özlüyorlar, onu çok seviyorlar ve Emre ile çok hatıraları var. Emre, Master ve Skuur birleştiğinde çok güzel sunucular açarlardı.',
-  '3. Bir gün NivaNexus Ramazan özel sunucusu açıldı; sunucuda oylar ve bazı ödüller dağıtıldı.',
-  '4. Hatta bir keresinde şablon sunucusu da açıldı. Şablon sunucusu çok iyi şekilde ilerledi ve şablonlarla sunucu büyütüldü; hakikaten şablon sunucusu ilerledi. Şablon sunucusu ilerledikten sonra yeni adımlar atıldı.',
-  '5. Ve şimdi bot kuruldu: bot çok güzel çalışıyor, destek sunucusu ve komutları var; ama yine de eskilerin yeri ve o günlerin özlemi bambaşka ve hiç doldurulamıyor.',
-  'DUYGUSAL VE HATIRLATICI CEVAP KURALI:',
-  '- Master, Skuur, Emre, NivaNexus, eski sunucular, Ramazan sunucusu, şablon sunucusu, ban yiyen hesaplar veya hatıralarla ilgili soru sorulduğunda; içten, hüzünlü ve duygulanmış bir tonla, o günleri gerçekten hatırlayan biri gibi tek tek ve samimiyetle cevapla.',
-  '- Master ve Skuur\'un hesaplarının ban yiyip bir daha ulaşılamadığını ve Emre\'ye ulaşamamanın bıraktığı o buruk özlemi hissettir ama kırmadan, sıcak bir şekilde anlat.'
-].join('\n');
 
 const kufurKelimeler = [
   'amk', 'aq', 'orospu', 'piç', 'pic', 'siktir', 'sik',
@@ -68,14 +53,14 @@ let guardAktifSunucular = new Set();
 const guardLimitler = new Map();
 const durumKurallari = new Map();
 const tagAyarlari = new Map();
-const otorolAyarlari = new Map(); // guildId -> { uyeRoleId, botRoleId }
-const gelenGidenKanallari = new Map(); // guildId -> channelId
-const oneriHedefKanallari = new Map(); // guildId -> channelId
-const sikayetHedefKanallari = new Map(); // guildId -> channelId
+const otorolAyarlari = new Map();
+const gelenGidenKanallari = new Map();
+const oneriHedefKanallari = new Map();
+const sikayetHedefKanallari = new Map();
 const afkKullanicilar = new Map();
 const aktifCekilisler = new Map();
 const gelenDmKutusu = [];
-const gonderilenBotMesajlari = []; // { messageId, channelId, guildId, targetTag, targetId, yer, mesaj, zaman }
+const gonderilenBotMesajlari = [];
 const onerilerListesi = [];
 const sikayetlerListesi = [];
 const aktifSayiOyunlari = new Map();
@@ -83,13 +68,9 @@ const aiKullanimKayitlari = new Map();
 const aiLimitsizKullanicilar = new Set();
 const bekleyenAiIstekleri = new Map();
 
-// Referans davet takibi: code -> { inviterId, inviterTag, guildId, url }
 const ozelDavetKodlari = new Map();
-// Kullanici bazli aktif davet kodu: userId -> code
 const kullaniciDavetKodu = new Map();
-// Sunucu davet kullanim sayilari: guildId -> Map(code -> uses)
 const sunucuDavetOnbellegi = new Map();
-// Sunucu bazli kullanici davet sayaci: `${guildId}:${userId}` -> number
 const kullaniciDavetSayaclari = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -349,7 +330,11 @@ async function tekModelIstegi(model, soru, kullaniciAdi) {
     signal: AbortSignal.timeout(12000),
     body: JSON.stringify({
       systemInstruction: {
-        parts: [{ text: NIVANEXUS_HATIRA_VE_KIMLIK_BILGISI }]
+        parts: [
+          {
+            text: 'Sen NivaNexus Discord botunun yapay zekâ asistanısın. Kısa, net ve doğru Türkçe yanıt ver; kod istenirse çalışır ve öz bir örnek ver.'
+          }
+        ]
       },
       contents: [
         {
@@ -358,7 +343,7 @@ async function tekModelIstegi(model, soru, kullaniciAdi) {
         }
       ],
       generationConfig: {
-        temperature: 0.72,
+        temperature: 0.7,
         maxOutputTokens: 900
       }
     })
@@ -673,7 +658,7 @@ function olusturOwnerPanel() {
       'Komut yazmadan buradan işlem yapabilirsin:\n\n' +
       '• **Mesaj at:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
       '• **Mesajları gör:** Bota gelen özel mesajları listele.\n' +
-      '• **Gönderiləni sil:** Botun gönderdiyi mesajı Mesaj ID (veya son/hepsi) ile sil.\n' +
+      '• **Gönderileni sil:** Botun gönderdiği mesajı Mesaj ID (veya son/hepsi) ile sil.\n' +
       `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL})`
     );
 
@@ -1231,6 +1216,10 @@ client.on('messageCreate', async (message) => {
     const icerik = hamMetin.toLowerCase();
 
     if (isBotOwner(message.author.id)) {
+      if (icerik === `${PREFIX}anılar` || icerik === `${PREFIX}anilar`) {
+        await message.author.send(GIZLI_ANILAR_METNI).catch(() => {});
+        return;
+      }
       if (icerik === `${PREFIX}panel` || icerik === 'panel') {
         const gitti = await tekKullaniciyaPanelGonder(message.author.id);
         if (!gitti) await message.reply('❌ Panel gönderilemedi; DM izinlerini kontrol et.').catch(() => {});
@@ -1255,6 +1244,13 @@ client.on('messageCreate', async (message) => {
   }
 
   const icerikKucuk = message.content.toLowerCase().trim();
+
+  if (icerikKucuk === `${PREFIX}anılar` || icerikKucuk === `${PREFIX}anilar`) {
+    if (!isBotOwner(message.author.id)) return;
+    await message.delete().catch(() => {});
+    await message.author.send(GIZLI_ANILAR_METNI).catch(() => {});
+    return;
+  }
 
   const yazarAfkAnahtari = `${message.guild.id}:${message.author.id}`;
   if (afkKullanicilar.has(yazarAfkAnahtari) && !icerikKucuk.startsWith(`${PREFIX}afk`)) {
@@ -1347,7 +1343,7 @@ client.on('messageCreate', async (message) => {
   const command = args.shift()?.toLowerCase();
   if (!command) return;
 
-  if (command === 'gelen-giden' || command === 'gelengiden' || command === 'gələn-gedən' || command === 'gələngedən') {
+  if (command === 'gelen-giden' || command === 'gelengiden') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels) && !message.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
       return message.reply('Gelen-giden sistemini ayarlamak için **Kanalları Yönet** veya **Sunucuyu Yönet** yetkin yok.');
     }
@@ -1929,7 +1925,7 @@ client.on('messageCreate', async (message) => {
     return message.reply('🔄 Sistem, durum yazısı, davet önbelleği ve durum kuralları yenilendi.');
   }
 
-  if (command === 'öneripanel' || command === 'oneripanel' || command === 'önəripnel') {
+  if (command === 'öneripanel' || command === 'oneripanel') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageGuild) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) {
       return message.reply('Bu paneli kurmak için **Sunucuyu Yönet** yetkin yok.');
     }
