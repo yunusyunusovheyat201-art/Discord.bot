@@ -2392,4 +2392,7 @@ http.createServer((req, res) => {
   res.end('Bot aktif');
 }).listen(PORT);
 
-client.login(process.env.DISCORD_TOKEN);
+console.log('LOGIN DENENIYOR, TOKEN VAR MI:', Boolean(process.env.DISCORD_TOKEN));
+client.login(process.env.DISCORD_TOKEN).catch((err) => {
+  console.error('LOGIN HATASI:', err);
+});
