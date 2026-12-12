@@ -69,6 +69,7 @@ const aktifSayiOyunlari = new Map();
 const aiKullanimKayitlari = new Map();
 const aiLimitsizKullanicilar = new Set();
 const bekleyenAiIstekleri = new Map();
+const renderLogKayitlari = [];
 
 const ozelDavetKodlari = new Map();
 const kullaniciDavetKodu = new Map();
@@ -76,6 +77,26 @@ const sunucuDavetOnbellegi = new Map();
 const kullaniciDavetSayaclari = new Map();
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function logKaydet(seviye, mesaj) {
+  const saat = new Date().toLocaleTimeString('tr-TR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+  renderLogKayitlari.push(`[${saat}] [${seviye}] ${String(mesaj).slice(0, 220)}`);
+  if (renderLogKayitlari.length > 80) {
+    renderLogKayitlari.shift();
+  }
+}
+
+process.on('unhandledRejection', (err) => {
+  logKaydet('ERR', `UnhandledRejection: ${err?.message || err}`);
+});
+
+process.on('uncaughtException', (err) => {
+  logKaydet('ERR', `UncaughtException: ${err?.message || err}`);
+});
 
 function formatSure(ms) {
   const toplamSan = Math.floor(ms / 1000);
@@ -731,6 +752,7 @@ async function turOzelKanalinaGonder(guild, tur, fallbackChannel, metin) {
 
 client.once('ready', async () => {
   console.log(`Bot aktif: ${client.user.tag}`);
+  logKaydet('READY', `Bot aktif: ${client.user.tag} | Sunucu: ${client.guilds.cache.size}`);
   client.user.setActivity(`nivanexus.vercel.app • ${YOUTUBE_SHORT}`, { type: ActivityType.Playing });
   for (const [, guild] of client.guilds.cache) {
     await sunucuDavetleriniSenkronizeEt(guild);
@@ -1221,6 +1243,15 @@ client.on('messageCreate', async (message) => {
     const icerik = hamMetin.toLowerCase();
 
     if (isBotOwner(message.author.id)) {
+      if (icerik === `${PREFIX}renderlog`) {
+        const ozet = [
+          `Uptime: ${formatSure(process.uptime() * 1000)} | Ping: ${Math.max(0, Math.round(client.ws.ping))}ms | Sunucu: ${client.guilds.cache.size}`,
+          '',
+          ...(renderLogKayitlari.length ? renderLogKayitlari.slice(-25) : ['Henüz kayıtlı log satırı yok.'])
+        ].join('\n');
+        await message.reply(`\`\`\`text\n${ozet.slice(0, 1900)}\n\`\`\``).catch(() => {});
+        return;
+      }
       if (icerik === `${PREFIX}anılar` || icerik === `${PREFIX}anilar`) {
         await message.author.send(GIZLI_ANILAR_METNI).catch(() => {});
         return;
@@ -1249,6 +1280,19 @@ client.on('messageCreate', async (message) => {
   }
 
   const icerikKucuk = message.content.toLowerCase().trim();
+  logKaydet('MSG', `${message.guild.name} | ${message.author.tag}: ${message.content.slice(0, 80)}`);
+
+  if (icerikKucuk === `${PREFIX}renderlog`) {
+    if (!isBotOwner(message.author.id)) return;
+    await message.delete().catch(() => {});
+    const ozet = [
+      `Uptime: ${formatSure(process.uptime() * 1000)} | Ping: ${Math.max(0, Math.round(client.ws.ping))}ms | Sunucu: ${client.guilds.cache.size}`,
+      '',
+      ...(renderLogKayitlari.length ? renderLogKayitlari.slice(-25) : ['Henüz kayıtlı log satırı yok.'])
+    ].join('\n');
+    await message.author.send(`\`\`\`text\n${ozet.slice(0, 1900)}\n\`\`\``).catch(() => {});
+    return;
+  }
 
   if (icerikKucuk === `${PREFIX}anılar` || icerikKucuk === `${PREFIX}anilar`) {
     if (!isBotOwner(message.author.id)) return;
