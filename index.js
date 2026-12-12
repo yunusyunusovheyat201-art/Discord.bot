@@ -761,23 +761,13 @@ client.on('guildMemberRemove', async (member) => {
       (await member.guild.channels.fetch(kanalId).catch(() => null));
     if (!kanal || !kanal.isTextBased()) return;
 
-    const ayrilanAvatar = member.user?.displayAvatarURL?.({ dynamic: true, size: 1024 });
-    const gidenEmbed = new EmbedBuilder()
-      .setColor(0xff4757)
-      .setTitle('📤 Üye Ayrıldı')
-      .setDescription(`Güle güle **@${member.user?.username || member.id}**. Sunucumuzda **${member.guild.memberCount}** kişi kaldı.`)
-      .setThumbnail(ayrilanAvatar || null)
-      .setTimestamp();
-
-    const gidenMesaj = await kanal.send({
-      content: `📤 **@${member.user?.username || member.id}** sunucudan ayrıldı. Sunucumuzda **${member.guild.memberCount}** kişi kaldı.`,
-      embeds: [gidenEmbed]
-    }).catch(() => null);
+    const gidenMetni = `📤 <@${member.id}> sunucudan ayrıldı. Sunucumuzda **${member.guild.memberCount}** kişi kaldı.`;
+    const gidenMesaj = await kanal.send(gidenMetni).catch(() => null);
 
     if (gidenMesaj) {
       gonderilenBotMesajiniKaydet(gidenMesaj, {
         yer: `${member.guild.name} • #${kanal.name || 'gelen-giden'}`,
-        mesaj: gidenMesaj.content
+        mesaj: gidenMetni
       });
     }
   } catch {}
@@ -874,7 +864,7 @@ client.on('guildMemberAdd', async (member) => {
     }
   } catch {}
 
-  // Gelen-Giden Kanalına Fotolu Hoş Geldin Mesajı
+  // Gelen-Giden Kanalına Sadece Yazı + Etiketli Hoş Geldin Mesajı
   try {
     const gelenKanalId = gelenGidenKanallari.get(member.guild.id);
     if (gelenKanalId) {
@@ -884,23 +874,10 @@ client.on('guildMemberAdd', async (member) => {
 
       if (gelenKanal && gelenKanal.isTextBased()) {
         const uyeSayisi = member.guild.memberCount || 0;
-        const davetEdenEtiket = davetEdenUser ? `@${davetEdenUser.username}` : '@Bilinmiyor';
-        const hosgeldinMetni = `Hoşgeldin @${member.user.username}. Seninle birlikte [${uyeSayisi}] kişi olduk . Seni davet eden ${davetEdenEtiket}`;
-        const avatarUrl = member.user.displayAvatarURL({ dynamic: true, size: 1024 });
+        const davetEdenEtiket = davetEdenUser ? `<@${davetEdenUser.id}>` : 'Bilinmiyor';
+        const hosgeldinMetni = `Hoşgeldin <@${member.id}>. Seninle birlikte **${uyeSayisi}** kişi olduk . Seni davet eden ${davetEdenEtiket}`;
 
-        const hosgeldinEmbed = new EmbedBuilder()
-          .setColor(0x00ae86)
-          .setTitle('📥 Yeni Üye Katıldı!')
-          .setDescription(hosgeldinMetni)
-          .setImage(avatarUrl)
-          .setThumbnail(avatarUrl)
-          .setFooter({ text: `${member.guild.name} • Gelen-Giden Sistemi` })
-          .setTimestamp();
-
-        const gonderilenHosgeldin = await gelenKanal.send({
-          content: hosgeldinMetni,
-          embeds: [hosgeldinEmbed]
-        }).catch(() => null);
+        const gonderilenHosgeldin = await gelenKanal.send(hosgeldinMetni).catch(() => null);
 
         if (gonderilenHosgeldin) {
           gonderilenBotMesajiniKaydet(gonderilenHosgeldin, {
