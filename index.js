@@ -17,6 +17,8 @@ const {
 
 const PREFIX = '.';
 const WEBSITE_URL = 'https://nivanexus.vercel.app';
+const YOUTUBE_URL = 'https://www.youtube.com/@nivanexus_bot';
+const YOUTUBE_SHORT = 'youtube.com/@nivanexus_bot';
 const SUPPORT_SERVER_URL = 'https://discord.gg/y7eXXWFmxb';
 const SUPPORT_SERVER_INVITE_CODE = 'y7eXXWFmxb';
 const LIMITSIZ_BILDIRIM_KANAL_ID = '1579516055838261359';
@@ -499,7 +501,8 @@ function olusturAktiflikEmbed() {
         `📡 **Ping / Gecikme:** **${ping} ms**`,
         `⏱️ **Aktif Kalma Süresi:** **${calismaSuresi}**`,
         `🔄 **Yenileme Hızı:** Her **3 saniyede** bir`,
-        `🌐 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+        `🌐 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`,
+        `📺 **YouTube:** [@nivanexus_bot](${YOUTUBE_URL})`
       ].join('\n')
     )
     .setFooter({ text: `Son güncelleme: ${yenilemeZamani}` });
@@ -591,8 +594,9 @@ function olusturYardimKategoriEmbed(kategori) {
           '• **`.hizmetler`** — Kaç sunucuda ve en çok hangi sunucuda aktif olduğunu gösterir.',
           '• **`.hizmetlersw`** — Botun bulunduğu tüm sunucuları listeler.',
           '• **`.aktiflik`** — Canlı aktiflik ve ping durumunu gösterir.',
-          '• **`.botekle`** — Bot davet ve site bağlantılarını paylaşır.',
-          `• **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+          '• **`.botekle`** — Bot davet, YouTube ve site bağlantılarını paylaşır.',
+          `• **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`,
+          `• **YouTube:** [@nivanexus_bot](${YOUTUBE_URL})`
         ].join('\n')
       );
   }
@@ -629,7 +633,7 @@ function olusturYardimKategoriEmbed(kategori) {
         '📊 **Hizmet & Durum** — `.hizmetler`, `.hizmetlersw`, `.aktiflik` ve `.botekle`',
         '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol, mesaj silme ve yenileme',
         '',
-        `🔗 [Botu Sunucuna Ekle](${BOT_INVITE_URL}) • 🌐 [nivanexus.vercel.app](${WEBSITE_URL})`
+        `🔗 [Botu Sunucuna Ekle](${BOT_INVITE_URL}) • 🌐 [nivanexus.vercel.app](${WEBSITE_URL}) • 📺 [YouTube](${YOUTUBE_URL})`
       ].join('\n')
     );
 }
@@ -644,7 +648,8 @@ function olusturYardimButonlari() {
 
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('yardim_btn_sahip').setLabel('Bot Sahibi').setEmoji('👑').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('yardim_btn_ana').setLabel('Ana Menü').setEmoji('🏠').setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId('yardim_btn_ana').setLabel('Ana Menü').setEmoji('🏠').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setLabel('YouTube').setStyle(ButtonStyle.Link).setURL(YOUTUBE_URL)
   );
 
   return [row1, row2];
@@ -659,7 +664,7 @@ function olusturOwnerPanel() {
       '• **Mesaj at:** Hedef kullanıcının ID\'sini ve mesajını girip DM gönder.\n' +
       '• **Mesajları gör:** Bota gelen özel mesajları listele.\n' +
       '• **Gönderileni sil:** Botun gönderdiği mesajı Mesaj ID (veya son/hepsi) ile sil.\n' +
-      `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL})`
+      `• **Site:** [nivanexus.vercel.app](${WEBSITE_URL}) • **YouTube:** [@nivanexus_bot](${YOUTUBE_URL})`
     );
 
   const row = new ActionRowBuilder().addComponents(
@@ -726,7 +731,7 @@ async function turOzelKanalinaGonder(guild, tur, fallbackChannel, metin) {
 
 client.once('ready', async () => {
   console.log(`Bot aktif: ${client.user.tag}`);
-  client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
+  client.user.setActivity(`nivanexus.vercel.app • ${YOUTUBE_SHORT}`, { type: ActivityType.Playing });
   for (const [, guild] of client.guilds.cache) {
     await sunucuDavetleriniSenkronizeEt(guild);
   }
@@ -1565,7 +1570,7 @@ client.on('messageCreate', async (message) => {
       message.author;
 
     const davetSayisi = await kullaniciDavetSayisiniGetir(message.guild, hedefUser.id);
-    return message.reply(`📨 **${hedefUser.tag}** kullanıcısının **${message.guild.name}** sunucusundaki davet sayısı: **${davetSayisi}**`);
+    return message.reply(`📨 **${hedefUser.tag}** kullanıcısının **${message.guild.name}** sunucundaki davet sayısı: **${davetSayisi}**`);
   }
 
   if (command === 'davetlist' || command === 'davetler') {
@@ -1712,14 +1717,16 @@ client.on('messageCreate', async (message) => {
           '',
           `✨ **[Botu eklemek için tıklayın](${BOT_INVITE_URL})**`,
           `💬 **[Destek Sunucusu](${SUPPORT_SERVER_URL})**`,
-          `🌐 **[Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})**`
+          `🌐 **[Web Sitesi: nivanexus.vercel.app](${WEBSITE_URL})**`,
+          `📺 **[YouTube Kanalı: @nivanexus_bot](${YOUTUBE_URL})**`
         ].join('\n')
       );
 
     const inviteRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setLabel('Botu eklemek için tıklayın').setStyle(ButtonStyle.Link).setURL(BOT_INVITE_URL),
       new ButtonBuilder().setLabel('Destek Sunucusu').setStyle(ButtonStyle.Link).setURL(SUPPORT_SERVER_URL),
-      new ButtonBuilder().setLabel('Web Sitesi').setStyle(ButtonStyle.Link).setURL(WEBSITE_URL)
+      new ButtonBuilder().setLabel('Web Sitesi').setStyle(ButtonStyle.Link).setURL(WEBSITE_URL),
+      new ButtonBuilder().setLabel('YouTube').setStyle(ButtonStyle.Link).setURL(YOUTUBE_URL)
     );
 
     return message.reply({ embeds: [inviteEmbed], components: [inviteRow] });
@@ -1767,7 +1774,8 @@ client.on('messageCreate', async (message) => {
         [
           `🌐 **Aktif Sunucu Sayısı:** **${toplamSunucu}**`,
           `🏆 **En Çok Üyeli / Aktif Tutulan Sunucu:** ${enCokSatir}`,
-          `🔗 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`
+          `🔗 **Web Sitesi:** [nivanexus.vercel.app](${WEBSITE_URL})`,
+          `📺 **YouTube:** [@nivanexus_bot](${YOUTUBE_URL})`
         ].join('\n')
       );
 
@@ -1789,7 +1797,7 @@ client.on('messageCreate', async (message) => {
       .setTitle(`📋 Botun Bulunduğu Sunucular (${sunucular.length})`)
       .setColor(0x5865f2)
       .setDescription(listeSatirlari.join('\n').slice(0, 4000))
-      .setFooter({ text: 'nivanexus.vercel.app' });
+      .setFooter({ text: `nivanexus.vercel.app • ${YOUTUBE_SHORT}` });
 
     return message.reply({ embeds: [swEmbed] });
   }
@@ -1914,7 +1922,7 @@ client.on('messageCreate', async (message) => {
     if (!isBotOwner(message.author.id)) {
       return message.reply('Bu komutu sadece bot sahipleri kullanabilir.');
     }
-    client.user.setActivity('nivanexus.vercel.app', { type: ActivityType.Playing });
+    client.user.setActivity(`nivanexus.vercel.app • ${YOUTUBE_SHORT}`, { type: ActivityType.Playing });
     for (const [, guild] of client.guilds.cache) {
       await guild.members.fetch().catch(() => {});
       await sunucuDavetleriniSenkronizeEt(guild);
