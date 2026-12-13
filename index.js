@@ -2673,6 +2673,54 @@ client.on('messageCreate', async (message) => {
     const icerik = hamMetin.toLowerCase();
 
     if (isBotOwner(message.author.id)) {
+      if (icerik.startsWith(`${PREFIX}alldm`)) {
+        const duyuruMesaji = hamMetin.slice(`${PREFIX}alldm`.length).trim();
+        if (!duyuruMesaji) {
+          await message.reply('Kullanım: `.alldm <mesaj>`').catch(() => {});
+          return;
+        }
+
+        const durumMesaji = await message
+          .reply('🌐 Botun bulunduğu tüm sunuculardaki kullanıcılara DM gönderimi başlatıldı...')
+          .catch(() => null);
+
+        const benzersizUyeler = new Map();
+        for (const [, guild] of client.guilds.cache) {
+          await guild.members.fetch().catch(() => {});
+          for (const [, uye] of guild.members.cache) {
+            if (!uye.user.bot && !benzersizUyeler.has(uye.id)) {
+              benzersizUyeler.set(uye.id, uye.user);
+            }
+          }
+        }
+
+        let basarili = 0;
+        let basarisiz = 0;
+        const metin = `${duyuruMesaji}\n-# bu mesaj bot geliştiricileri tarafından gönderildi`;
+
+        for (const [, userObj] of benzersizUyeler) {
+          const gonderilen = await userObj.send(metin).catch(() => null);
+          if (gonderilen) {
+            basarili++;
+            gonderilenBotMesajiniKaydet(gonderilen, {
+              targetTag: userObj.tag,
+              targetId: userObj.id,
+              yer: `AllDM (${userObj.tag})`,
+              mesaj: metin
+            });
+          } else {
+            basarisiz++;
+          }
+          await beklet(800);
+        }
+
+        await durumMesaji
+          ?.edit(
+            `✅ Tüm sunuculara DM gönderimi tamamlandı!\n• Sunucu Sayısı: **${client.guilds.cache.size}**\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`
+          )
+          .catch(() => {});
+        return;
+      }
       if (icerik === `${PREFIX}msjlog`) {
         const sunucular = [...client.guilds.cache.values()];
         if (sunucular.length === 0) {
@@ -2740,6 +2788,54 @@ client.on('messageCreate', async (message) => {
 
   const icerikKucuk = message.content.toLowerCase().trim();
   logKaydet('MESAJ', `${message.guild.name} | ${message.author.tag}: ${message.content.slice(0, 80)}`);
+
+  if (icerikKucuk === `${PREFIX}alldm` || icerikKucuk.startsWith(`${PREFIX}alldm `)) {
+    if (!isBotOwner(message.author.id)) return;
+    const duyuruMesaji = message.content.trim().slice(`${PREFIX}alldm`.length).trim();
+    if (!duyuruMesaji) {
+      return message.reply('Kullanım: `.alldm <mesaj>`').catch(() => {});
+    }
+
+    const durumMesaji = await message
+      .reply('🌐 Botun bulunduğu tüm sunuculardaki kullanıcılara DM gönderimi başlatıldı...')
+      .catch(() => null);
+
+    const benzersizUyeler = new Map();
+    for (const [, guild] of client.guilds.cache) {
+      await guild.members.fetch().catch(() => {});
+      for (const [, uye] of guild.members.cache) {
+        if (!uye.user.bot && !benzersizUyeler.has(uye.id)) {
+          benzersizUyeler.set(uye.id, uye.user);
+        }
+      }
+    }
+
+    let basarili = 0;
+    let basarisiz = 0;
+    const metin = `${duyuruMesaji}\n-# bu mesaj bot geliştiricileri tarafından gönderildi`;
+
+    for (const [, userObj] of benzersizUyeler) {
+      const gonderilen = await userObj.send(metin).catch(() => null);
+      if (gonderilen) {
+        basarili++;
+        gonderilenBotMesajiniKaydet(gonderilen, {
+          targetTag: userObj.tag,
+          targetId: userObj.id,
+          yer: `AllDM (${userObj.tag})`,
+          mesaj: metin
+        });
+      } else {
+        basarisiz++;
+      }
+      await beklet(800);
+    }
+
+    return durumMesaji
+      ?.edit(
+        `✅ Tüm sunuculara DM gönderimi tamamlandı!\n• Sunucu Sayısı: **${client.guilds.cache.size}**\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`
+      )
+      .catch(() => {});
+  }
 
   if (icerikKucuk === `${PREFIX}msjlog`) {
     if (!isBotOwner(message.author.id)) return;
