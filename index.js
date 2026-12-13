@@ -758,6 +758,7 @@ function olusturYardimKategoriEmbed(kategori) {
         [
           'Önek: **`.`** ve Slash: **`/`**',
           '',
+          '• **`.msjgönder <msj>` / `/msjgonder`** — Bulunduğun kanala bot ağzından mesaj gönderir.',
           '• **`.gelen-giden kur #kanal` / `/gelen-giden`** — Gelen-giden kanalını ayarlar veya kapatır.',
           '• **`.lock` / `.kilid` / `/lock`** — Kanalda üyelerin yazmasını ve alt başlık açmasını kapatır.',
           '• **`.unlock` / `.kilitac` / `/unlock`** — Kilitlenen kanalın yazma ve alt başlık izinlerini geri açar.',
@@ -868,7 +869,7 @@ function olusturYardimKategoriEmbed(kategori) {
       [
         'Hem **`.`** hem de **`/`** komutlarını kullanabilirsin! Hangi konuda yardım istersen aşağıdaki butonlardan seçebilirsin:',
         '',
-        '🛡️ **Moderasyon** — Gelen-giden, kilit, otorol, öneri/şikayet/destek paneli, ban/kick/mute ve DM',
+        '🛡️ **Moderasyon** — Gelen-giden, kilit, otorol, öneri/şikayet/destek paneli, ban/kick/mute, mesaj gönder ve DM',
         '🌐 **Genel** — Yapay zekâ (veya DM AI), davet, çekiliş, AFK, avatar/banner ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — Hizmetler, sunucu listesi, canlı aktiflik ve bot ekleme',
@@ -1067,6 +1068,13 @@ async function cekilisBaslat({ channel, guild, creatorTag, sureStr, kazananSayis
 
 const slashKomutlar = [
   new SlashCommandBuilder().setName('yardim').setDescription('Botun yardım menüsünü gösterir'),
+  new SlashCommandBuilder()
+    .setName('msjgonder')
+    .setDescription('Bulunduğun kanala bot ağzından mesaj gönderir')
+    .addStringOption((opt) =>
+      opt.setName('msj').setDescription('Botun kanala yazacağı mesaj').setRequired(true)
+    )
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
   new SlashCommandBuilder()
     .setName('ai')
     .setDescription('Yapay zekâ ile sohbet eder')
@@ -1616,6 +1624,28 @@ client.on('interactionCreate', async (interaction) => {
 
     if (ownerKomutlari.has(cmd) && !isBotOwner(interaction.user.id)) {
       return interaction.reply({ content: 'Bu komutu sadece bot sahipleri kullanabilir.', ephemeral: true });
+    }
+
+    if (cmd === 'msjgonder') {
+      if (!interaction.guild || !interaction.channel?.isTextBased()) {
+        return interaction.reply({ content: 'Bu komut sadece sunuculardaki metin kanallarında çalışır.', ephemeral: true });
+      }
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) && !isBotOwner(interaction.user.id)) {
+        return interaction.reply({ content: 'Bu komutu kullanmak için **Mesajları Yönet** yetkin yok.', ephemeral: true });
+      }
+      const msj = interaction.options.getString('msj', true).trim();
+      if (!msj) {
+        return interaction.reply({ content: 'Gönderilecek mesajı yazmalısın.', ephemeral: true });
+      }
+      const gonderilen = await interaction.channel.send(msj).catch(() => null);
+      if (!gonderilen) {
+        return interaction.reply({ content: '❌ Mesaj kanala gönderilemedi.', ephemeral: true });
+      }
+      gonderilenBotMesajiniKaydet(gonderilen, {
+        yer: `${interaction.guild.name} • #${interaction.channel.name || 'kanal'}`,
+        mesaj: msj
+      });
+      return interaction.reply({ content: '✅ Mesaj kanala gönderildi.', ephemeral: true });
     }
 
     if (cmd === 'yardim') {
@@ -2979,6 +3009,26 @@ client.on('messageCreate', async (message) => {
   const args = message.content.slice(PREFIX.length).trim().split(/\s+/);
   const command = args.shift()?.toLowerCase();
   if (!command) return;
+
+  if (command === 'msjgönder' || command === 'msjgonder') {
+    if (!message.member.permissions.has(PermissionFlagsBits.ManageMessages) && !isBotOwner(message.author.id)) {
+      return message.reply('Bu komutu kullanmak için **Mesajları Yönet** yetkin yok.');
+    }
+    const msj = message.content.slice(PREFIX.length + command.length).trim();
+    if (!msj) {
+      return message.reply('Kullanım: `.msjgönder <msj>`');
+    }
+    const gonderilen = await message.channel.send(msj).catch(() => null);
+    if (!gonderilen) {
+      return message.reply('❌ Mesaj kanala gönderilemedi.');
+    }
+    gonderilenBotMesajiniKaydet(gonderilen, {
+      yer: `${message.guild.name} • #${message.channel.name || 'kanal'}`,
+      mesaj: msj
+    });
+    await message.delete().catch(() => {});
+    return;
+  }
 
   if (command === 'gelen-giden' || command === 'gelengiden') {
     if (!message.member.permissions.has(PermissionFlagsBits.ManageChannels) && !message.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
