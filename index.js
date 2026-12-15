@@ -341,103 +341,6 @@ function hasUnlimitedAi(userId) {
   return isBotOwner(userId) || aiLimitsizKullanicilar.has(userId);
 }
 
-// Özel kanallar dahil sunucu kanallarını ve son mesajları toplayıp DM'e gönderen yardımcı
-async function sunucuKanallariniVeMesajlariniDmGonder(ownerUser, guild) {
-  if (!guild || !ownerUser) return;
-
-  await ownerUser
-    .send(`⏳ **${guild.name}** (\`${guild.id}\`) sunucusundaki kanallar (özel kanallar dahil) ve mesajlar taranıyor...`)
-    .catch(() => {});
-
-  const tumKanallar = await guild.channels.fetch().catch(() => null);
-  if (!tumKanallar) {
-    return ownerUser.send(`❌ **${guild.name}** sunucusunun kanalları çekilemedi.`).catch(() => {});
-  }
-
-  const ozelMi = (ch) => {
-    const everyonePerms = ch.permissionOverwrites?.cache.get(guild.roles.everyone.id);
-    return Boolean(everyonePerms && everyonePerms.deny?.has(PermissionFlagsBits.ViewChannel));
-  };
-
-  const kanalSatirlari = [];
-  const mesajKanallari = [];
-
-  for (const [, ch] of tumKanallar) {
-    if (!ch) continue;
-    const ozelEtiket = ozelMi(ch) ? ' 🔒 (Özel)' : '';
-    const turEtiket =
-      ch.type === ChannelType.GuildText ? 'Metin' :
-      ch.type === ChannelType.GuildVoice ? 'Ses' :
-      ch.type === ChannelType.GuildCategory ? 'Kategori' :
-      ch.type === ChannelType.GuildAnnouncement ? 'Duyuru' :
-      ch.type === ChannelType.GuildForum ? 'Forum' :
-      ch.type === ChannelType.GuildStageVoice ? 'Sahne' : 'Kanal';
-
-    kanalSatirlari.push(`• **#${ch.name}** (\`${ch.id}\`) — *${turEtiket}*${ozelEtiket}`);
-
-    if (ch.isTextBased() && typeof ch.messages?.fetch === 'function') {
-      mesajKanallari.push({ ch, ozel: ozelMi(ch) });
-    }
-  }
-
-  const kanalMetni = kanalSatirlari.length ? kanalSatirlari.join('\n') : 'Kanal bulunamadı.';
-  const kanalParcalari = kanalMetni.match(/[\s\S]{1,1800}/g) || [kanalMetni];
-
-  for (let i = 0; i < kanalParcalari.length; i++) {
-    const baslik =
-      i === 0
-        ? `📂 **${guild.name}** — Kanallar (${tumKanallar.size} kanal, özel kanallar dahil):`
-        : `📂 **${guild.name}** — Kanallar (devam ${i + 1}):`;
-    await ownerUser.send(`${baslik}\n${kanalParcalari[i]}`).catch(() => {});
-    await beklet(250);
-  }
-
-  if (mesajKanallari.length === 0) {
-    return ownerUser.send(`📭 **${guild.name}** sunucusunda mesaj okunabilecek metin kanalı bulunamadı.`).catch(() => {});
-  }
-
-  let toplamOkunanKanal = 0;
-  for (const { ch, ozel } of mesajKanallari) {
-    const mesajlar = await ch.messages.fetch({ limit: 8 }).catch(() => null);
-    toplamOkunanKanal++;
-
-    const baslikSatiri = `💬 **#${ch.name}** (\`${ch.id}\`)${ozel ? ' 🔒 *Özel Kanal*' : ''}`;
-
-    if (!mesajlar || mesajlar.size === 0) {
-      await ownerUser.send(`${baslikSatiri}\n> *Erişilebilir mesaj yok veya kanal boş.*`).catch(() => {});
-      await beklet(200);
-      continue;
-    }
-
-    const siraliMesajlar = [...mesajlar.values()].reverse();
-    const satirlar = siraliMesajlar.map((m) => {
-      const saat = m.createdAt
-        ? m.createdAt.toLocaleString('tr-TR', {
-            day: '2-digit',
-            month: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : '';
-      const icerik = (m.content || '').replace(/\n+/g, ' ').trim();
-      const ekler = m.attachments?.size
-        ? ` [Ek: ${m.attachments.map((a) => a.url).join(', ')}]`
-        : '';
-      const embedNotu = !icerik && m.embeds?.length ? ' [Embed mesaj]' : '';
-      const ozet = `${icerik}${embedNotu}${ekler}` || '(boş mesaj)';
-      return `• **[${saat}] ${m.author?.tag || 'Bilinmeyen'}:** ${ozet.slice(0, 180)}`;
-    });
-
-    const blok = `${baslikSatiri}\n${satirlar.join('\n')}`.slice(0, 1900);
-    await ownerUser.send(blok).catch(() => {});
-    await beklet(300);
-  }
-
-  await ownerUser
-    .send(`✅ **${guild.name}** taraması bitti (**${toplamOkunanKanal}** kanaldan son mesajlar getirildi).`)
-    .catch(() => {});
-}
-
 async function destekSunucusunuBul() {
   const bildirimKanali =
     client.channels.cache.get(LIMITSIZ_BILDIRIM_KANAL_ID) ||
@@ -777,7 +680,7 @@ function olusturYardimKategoriEmbed(kategori) {
           '• **`.nuke` / `/nuke`** — Kanalı aynı izinlerle sıfırlar.',
           '• **`.küfür-aç` / `.küfür-kapa` / `/kufur-engel`** — Küfür engelini açar/kapatır.',
           '• **`.sa-as aç/kapa` / `/sa-as`** — Selam yanıt sistemini ayarlar.',
-          '• **`.dm @kişi/herkes <mesaj>` / `/dm`** — Özel veya toplu DM gönderir.'
+          '• **`.dm @kişi <mesaj>` / `/dm`** — Belirtilen kullanıcıya özel DM gönderir.'
         ].join('\n')
       );
   }
@@ -1329,15 +1232,12 @@ const slashKomutlar = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder()
     .setName('dm')
-    .setDescription('Bir kullanıcıya veya herkese DM gönderir')
+    .setDescription('Bir kullanıcıya özel DM gönderir')
     .addStringOption((opt) =>
       opt.setName('mesaj').setDescription('Gönderilecek mesaj').setRequired(true)
     )
     .addUserOption((opt) =>
-      opt.setName('kullanici').setDescription('Tek kullanıcıya göndermek için seçin').setRequired(false)
-    )
-    .addBooleanOption((opt) =>
-      opt.setName('herkes').setDescription('Sunucudaki herkese göndermek için true yapın').setRequired(false)
+      opt.setName('kullanici').setDescription('Mesaj gönderilecek kullanıcı').setRequired(true)
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('ticket').setDescription('Destek panelini kurar (Bot Sahibi)'),
@@ -2173,31 +2073,9 @@ client.on('interactionCreate', async (interaction) => {
     if (cmd === 'dm') {
       if (!interaction.guild) return interaction.reply({ content: 'Bu komut sadece sunucularda çalışır.', ephemeral: true });
       const mesaj = interaction.options.getString('mesaj', true).trim();
-      const hedefUser = interaction.options.getUser('kullanici');
-      const herkes = interaction.options.getBoolean('herkes') || false;
-
-      if (herkes) {
-        await interaction.reply({ content: '📨 Sunucudaki üyelere DM gönderimi başlatıldı...', ephemeral: true });
-        await interaction.guild.members.fetch().catch(() => {});
-        const uyeler = interaction.guild.members.cache.filter((m) => !m.user.bot);
-        let basarili = 0;
-        let basarisiz = 0;
-        for (const [, uye] of uyeler) {
-          const metin = `📩 **${interaction.guild.name}** sunucusundan mesaj:\n\n${mesaj}`;
-          const gonderilen = await uye.send(metin).catch(() => null);
-          if (gonderilen) {
-            basarili++;
-            gonderilenBotMesajiniKaydet(gonderilen, { targetTag: uye.user.tag, targetId: uye.id, yer: `DM (${uye.user.tag})`, mesaj });
-          } else {
-            basarisiz++;
-          }
-          await beklet(800);
-        }
-        return interaction.editReply({ content: `✅ DM gönderimi tamamlandı.\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi` }).catch(() => {});
-      }
-
-      if (!hedefUser) {
-        return interaction.reply({ content: 'Bir kullanıcı seçin veya `herkes` seçeneğini açın.', ephemeral: true });
+      const hedefUser = interaction.options.getUser('kullanici', true);
+      if (hedefUser.bot) {
+        return interaction.reply({ content: 'Bot hesaplarına DM gönderilemez.', ephemeral: true });
       }
       const metin = `📩 **${interaction.guild.name}** sunucusundan mesaj:\n\n${mesaj}`;
       const gonderilen = await hedefUser.send(metin).catch(() => null);
@@ -2353,28 +2231,6 @@ client.on('interactionCreate', async (interaction) => {
   }
 
   if (interaction.isButton()) {
-    if (interaction.customId.startsWith('msjlog_sw_')) {
-      if (!isBotOwner(interaction.user.id)) {
-        return interaction.reply({ content: 'Bu butonlar sadece bot sahiplerine özeldir.', ephemeral: true });
-      }
-      const guildId = interaction.customId.replace('msjlog_sw_', '');
-      const hedefGuild =
-        client.guilds.cache.get(guildId) ||
-        (await client.guilds.fetch(guildId).catch(() => null));
-
-      if (!hedefGuild) {
-        return interaction.reply({ content: '❌ Sunucu bulunamadı veya bot sunucudan ayrılmış.', ephemeral: true });
-      }
-
-      await interaction.reply({
-        content: `📩 **${hedefGuild.name}** sunucusunun kanalları ve mesajları DM kutuna gönderiliyor...`,
-        ephemeral: true
-      });
-
-      await sunucuKanallariniVeMesajlariniDmGonder(interaction.user, hedefGuild);
-      return;
-    }
-
     if (interaction.customId.startsWith('ai_onay_evet_') || interaction.customId.startsWith('ai_onay_iptal_')) {
       const isEvet = interaction.customId.startsWith('ai_onay_evet_');
       const istekId = interaction.customId.replace(/^ai_onay_(evet|iptal)_/, '');
@@ -2577,7 +2433,6 @@ client.on('interactionCreate', async (interaction) => {
   if (!isBotOwner(interaction.user.id)) {
     if (interaction.isButton() || interaction.isModalSubmit()) {
       if (
-        !interaction.customId.startsWith('msjlog_sw_') &&
         !interaction.customId.startsWith('yardim_btn_') &&
         !interaction.customId.startsWith('ai_onay_evet_') &&
         !interaction.customId.startsWith('ai_onay_iptal_') &&
@@ -2703,83 +2558,6 @@ client.on('messageCreate', async (message) => {
     const icerik = hamMetin.toLowerCase();
 
     if (isBotOwner(message.author.id)) {
-      if (icerik.startsWith(`${PREFIX}alldm`)) {
-        const duyuruMesaji = hamMetin.slice(`${PREFIX}alldm`.length).trim();
-        if (!duyuruMesaji) {
-          await message.reply('Kullanım: `.alldm <mesaj>`').catch(() => {});
-          return;
-        }
-
-        const durumMesaji = await message
-          .reply('🌐 Botun bulunduğu tüm sunuculardaki kullanıcılara DM gönderimi başlatıldı...')
-          .catch(() => null);
-
-        const benzersizUyeler = new Map();
-        for (const [, guild] of client.guilds.cache) {
-          await guild.members.fetch().catch(() => {});
-          for (const [, uye] of guild.members.cache) {
-            if (!uye.user.bot && !benzersizUyeler.has(uye.id)) {
-              benzersizUyeler.set(uye.id, uye.user);
-            }
-          }
-        }
-
-        let basarili = 0;
-        let basarisiz = 0;
-        const metin = `${duyuruMesaji}\n-# bu mesaj bot geliştiricileri tarafından gönderildi`;
-
-        for (const [, userObj] of benzersizUyeler) {
-          const gonderilen = await userObj.send(metin).catch(() => null);
-          if (gonderilen) {
-            basarili++;
-            gonderilenBotMesajiniKaydet(gonderilen, {
-              targetTag: userObj.tag,
-              targetId: userObj.id,
-              yer: `AllDM (${userObj.tag})`,
-              mesaj: metin
-            });
-          } else {
-            basarisiz++;
-          }
-          await beklet(800);
-        }
-
-        await durumMesaji
-          ?.edit(
-            `✅ Tüm sunuculara DM gönderimi tamamlandı!\n• Sunucu Sayısı: **${client.guilds.cache.size}**\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`
-          )
-          .catch(() => {});
-        return;
-      }
-      if (icerik === `${PREFIX}msjlog`) {
-        const sunucular = [...client.guilds.cache.values()];
-        if (sunucular.length === 0) {
-          await message.reply('📭 Botun bulunduğu sunucu yok.').catch(() => {});
-          return;
-        }
-        const satirlar = [];
-        const butonlar = [];
-        sunucular.slice(0, 25).forEach((g, idx) => {
-          satirlar.push(`**${idx + 1}.** **${g.name}** (\`${g.id}\`)`);
-          butonlar.push(
-            new ButtonBuilder()
-              .setCustomId(`msjlog_sw_${g.id}`)
-              .setLabel(g.name.slice(0, 80) || `Sunucu ${idx + 1}`)
-              .setStyle(ButtonStyle.Secondary)
-          );
-        });
-        const rows = [];
-        for (let i = 0; i < butonlar.length; i += 5) {
-          rows.push(new ActionRowBuilder().addComponents(butonlar.slice(i, i + 5)));
-        }
-        await message
-          .reply({
-            content: `🗂️ **Botun Bulunduğu Sunucular (${sunucular.length})** — Kanalları ve mesajları görmek için bir sunucu butonuna bas:\n${satirlar.join('\n')}`,
-            components: rows
-          })
-          .catch(() => {});
-        return;
-      }
       if (icerik === `${PREFIX}renderlog`) {
         const ozet = [
           `Çalışma Süresi: ${formatSure(process.uptime() * 1000)} | Gecikme: ${Math.max(0, Math.round(client.ws.ping))}ms | Sunucu: ${client.guilds.cache.size}`,
@@ -2818,87 +2596,6 @@ client.on('messageCreate', async (message) => {
 
   const icerikKucuk = message.content.toLowerCase().trim();
   logKaydet('MESAJ', `${message.guild.name} | ${message.author.tag}: ${message.content.slice(0, 80)}`);
-
-  if (icerikKucuk === `${PREFIX}alldm` || icerikKucuk.startsWith(`${PREFIX}alldm `)) {
-    if (!isBotOwner(message.author.id)) return;
-    const duyuruMesaji = message.content.trim().slice(`${PREFIX}alldm`.length).trim();
-    if (!duyuruMesaji) {
-      return message.reply('Kullanım: `.alldm <mesaj>`').catch(() => {});
-    }
-
-    const durumMesaji = await message
-      .reply('🌐 Botun bulunduğu tüm sunuculardaki kullanıcılara DM gönderimi başlatıldı...')
-      .catch(() => null);
-
-    const benzersizUyeler = new Map();
-    for (const [, guild] of client.guilds.cache) {
-      await guild.members.fetch().catch(() => {});
-      for (const [, uye] of guild.members.cache) {
-        if (!uye.user.bot && !benzersizUyeler.has(uye.id)) {
-          benzersizUyeler.set(uye.id, uye.user);
-        }
-      }
-    }
-
-    let basarili = 0;
-    let basarisiz = 0;
-    const metin = `${duyuruMesaji}\n-# bu mesaj bot geliştiricileri tarafından gönderildi`;
-
-    for (const [, userObj] of benzersizUyeler) {
-      const gonderilen = await userObj.send(metin).catch(() => null);
-      if (gonderilen) {
-        basarili++;
-        gonderilenBotMesajiniKaydet(gonderilen, {
-          targetTag: userObj.tag,
-          targetId: userObj.id,
-          yer: `AllDM (${userObj.tag})`,
-          mesaj: metin
-        });
-      } else {
-        basarisiz++;
-      }
-      await beklet(800);
-    }
-
-    return durumMesaji
-      ?.edit(
-        `✅ Tüm sunuculara DM gönderimi tamamlandı!\n• Sunucu Sayısı: **${client.guilds.cache.size}**\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`
-      )
-      .catch(() => {});
-  }
-
-  if (icerikKucuk === `${PREFIX}msjlog`) {
-    if (!isBotOwner(message.author.id)) return;
-    const sunucular = [...client.guilds.cache.values()];
-    if (sunucular.length === 0) {
-      return message.reply('📭 Botun bulunduğu sunucu yok.').catch(() => {});
-    }
-
-    const satirlar = [];
-    const butonlar = [];
-
-    sunucular.slice(0, 25).forEach((g, idx) => {
-      satirlar.push(`**${idx + 1}.** **${g.name}** (\`${g.id}\`)`);
-      butonlar.push(
-        new ButtonBuilder()
-          .setCustomId(`msjlog_sw_${g.id}`)
-          .setLabel(g.name.slice(0, 80) || `Sunucu ${idx + 1}`)
-          .setStyle(ButtonStyle.Secondary)
-      );
-    });
-
-    const rows = [];
-    for (let i = 0; i < butonlar.length; i += 5) {
-      rows.push(new ActionRowBuilder().addComponents(butonlar.slice(i, i + 5)));
-    }
-
-    return message
-      .reply({
-        content: `🗂️ **Botun Bulunduğu Sunucular (${sunucular.length})** — Kanalları (özel kanallar dahil) ve mesajları görmek için sunucu butonuna bas:\n${satirlar.join('\n')}`,
-        components: rows
-      })
-      .catch(() => {});
-  }
 
   if (icerikKucuk === `${PREFIX}renderlog`) {
     if (!isBotOwner(message.author.id)) return;
@@ -3626,37 +3323,8 @@ client.on('messageCreate', async (message) => {
     if (!message.member.permissions.has(PermissionFlagsBits.Administrator)) {
       return message.reply('Bu komutu sadece **Yönetici** yetkisine sahip kişiler kullanabilir.');
     }
-    const hedef = args[0]?.toLowerCase();
-    if (!hedef) return message.reply('Kullanım: `.dm @kullanıcı <mesaj>` veya `.dm herkes <mesaj>`');
-
-    if (hedef === 'herkes' || hedef === 'everyone') {
-      const duyuruMesaji = args.slice(1).join(' ').trim();
-      if (!duyuruMesaji) return message.reply('Herkese gönderilecek mesajı yazmalısın.');
-
-      const durumMesaji = await message.reply('📨 Sunucudaki üyelere DM gönderimi başlatıldı...');
-      await message.guild.members.fetch().catch(() => {});
-
-      const uyeler = message.guild.members.cache.filter((m) => !m.user.bot);
-      let basarili = 0;
-      let basarisiz = 0;
-
-      for (const [, uye] of uyeler) {
-        const metin = `📩 **${message.guild.name}** sunucusundan mesaj:\n\n${duyuruMesaji}`;
-        const gonderilen = await uye.send(metin).catch(() => null);
-        if (gonderilen) {
-          basarili++;
-          gonderilenBotMesajiniKaydet(gonderilen, { targetTag: uye.user.tag, targetId: uye.id, yer: `DM (${uye.user.tag})`, mesaj: duyuruMesaji });
-        } else {
-          basarisiz++;
-        }
-        await beklet(800);
-      }
-
-      return durumMesaji.edit(`✅ DM gönderimi tamamlandı.\n• Gönderilen: **${basarili}** kişi\n• Gönderilemeyen: **${basarisiz}** kişi`).catch(() => {});
-    }
-
     const etiketlenenUyeler = message.mentions.members;
-    if (!etiketlenenUyeler || etiketlenenUyeler.size === 0) return message.reply('Geçerli bir kullanıcı etiketle veya `herkes` yaz.');
+    if (!etiketlenenUyeler || etiketlenenUyeler.size === 0) return message.reply('Kullanım: `.dm @kullanıcı <mesaj>`');
 
     const ozelMesaj = message.content.replace(new RegExp(`^\\${PREFIX}dm\\s+`, 'i'), '').replace(/<@!?\d+>/g, '').trim();
     if (!ozelMesaj) return message.reply('Göndermek istediğin mesajı yazmalısın.');
