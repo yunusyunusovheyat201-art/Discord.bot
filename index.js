@@ -93,7 +93,9 @@ const guildConfigSchema = new mongoose.Schema({
   otorolUyeId: { type: String, default: null },
   otorolBotId: { type: String, default: null },
   tagMetni: { type: String, default: null },
-  tagRolId: { type: String, default: null }
+  tagRolId: { type: String, default: null },
+  tagKanalId: { type: String, default: null },
+  tagRolAktif: { type: Boolean, default: false }
 });
 
 const GuildConfig = mongoose.model('GuildConfig', guildConfigSchema);
@@ -137,7 +139,9 @@ async function sunucuAyariniKaydet(guildId) {
       otorolUyeId: otorol.uyeRoleId || null,
       otorolBotId: otorol.botRoleId || null,
       tagMetni: tag.tag || null,
-      tagRolId: tag.roleId || null
+      tagRolId: tag.roleId || null,
+      tagKanalId: tag.channelId || null,
+      tagRolAktif: Boolean(tag.aktif)
     },
     { upsert: true, new: true }
   ).catch((err) => {
@@ -170,14 +174,38 @@ async function sunucuAyarlariniYukle() {
       });
     }
 
-    if (cfg.tagMetni && cfg.tagRolId) {
+    if (cfg.tagRolId || cfg.tagMetni || cfg.tagKanalId || cfg.tagRolAktif) {
       tagAyarlari.set(cfg.guildId, {
-        tag: cfg.tagMetni,
-        roleId: cfg.tagRolId
+        tag: cfg.tagMetni || null,
+        roleId: cfg.tagRolId || null,
+        channelId: cfg.tagKanalId || null,
+        aktif: Boolean(cfg.tagRolAktif)
       });
     }
   }
   logKaydet('MONGO', `${kayitlar.length} sunucu ayarı MongoDB'den yüklendi.`);
+}
+
+function sunucuTaginiBul(guild, ayar = null) {
+  if (ayar?.tag && String(ayar.tag).trim()) {
+    return String(ayar.tag).trim();
+  }
+  const primaryTag = guild?.primaryGuild?.tag || guild?.clan?.tag || guild?.guildTag || null;
+  if (primaryTag && String(primaryTag).trim()) {
+    return String(primaryTag).trim();
+  }
+  return null;
+}
+
+function uyeTagKontrol(member, tag) {
+  if (!member || !tag) return false;
+  const kucukTag = String(tag).toLowerCase();
+  const userTag = member.user?.primaryGuild?.tag || member.user?.clan?.tag || '';
+  if (userTag && String(userTag).toLowerCase() === kucukTag) {
+    return true;
+  }
+  const gorunenAd = `${member.user?.globalName || ''} ${member.user?.username || ''} ${member.displayName || ''}`.toLowerCase();
+  return gorunenAd.includes(kucukTag);
 }
 
 const beklet = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -755,6 +783,7 @@ function olusturYardimKategoriEmbed(kategori) {
           '• **`.ticket` / `/ticket`** — Destek (ticket) panelini kurar.',
           '• **`.guard [aç/kapat/limit]` / `/guard`** — Guard paneli ve limitlerini ayarlar.',
           '• **`.tagayarla` / `/tagayarla`** — Tag alan üyelere rol verir ve tarar.',
+          '• **`/tag-rol-ayarla` / `/tag-rol-kapat`** — Sunucu tag rolünü ve tag alanlar kanalını ayarlar/kapatır.',
           '• **`.durumayarla` / `/durumayarla`** — Durum → rol kuralı ekler, listeler veya siler.',
           '• **`.botsil` / `/botsil`** — Botun kendi gönderdiği mesajları siler veya listeler.',
           '• **`.limitsiz` / `/limitsiz`** — Kullanıcıya sınırsız AI verir veya kaldırır.',
@@ -776,7 +805,7 @@ function olusturYardimKategoriEmbed(kategori) {
         '🌐 **Genel** — Yapay zekâ (veya DM AI), davet, çekiliş, AFK, avatar/banner ve sunucu bilgileri',
         '🎮 **Eğlence** — Sayı tutma oyunu (3 hak), zar, şans ve espri',
         '📊 **Hizmet & Durum** — Hizmetler, sunucu listesi, canlı aktiflik ve bot ekleme',
-        '👑 **Bot Sahibi** — Ticket, guard, tag, durum rol, mesaj silme, sınırsız AI ve yenileme',
+        '👑 **Bot Sahibi** — Ticket, guard, tag, tag-rol, durum rol, mesaj silme, sınırsız AI ve yenileme',
         '',
         `🔗 [Botu Sunucuna Ekle](${BOT_INVITE_URL}) • 🌐 [nivanexus.vercel.app](${WEBSITE_URL}) • 📺 [YouTube](${YOUTUBE_URL})`
       ].join('\n')
@@ -1260,6 +1289,25 @@ const slashKomutlar = [
     .addStringOption((opt) => opt.setName('tag').setDescription('Aranacak tag').setRequired(true))
     .addRoleOption((opt) => opt.setName('rol').setDescription('Verilecek rol').setRequired(true)),
   new SlashCommandBuilder()
+    .setName('tag-rol-ayarla')
+    .setDescription('Sunucu tagını otomatik bulup tag rolünü ve tag alanlar kanalını ayarlar')
+    .addRoleOption((opt) => opt.setName('rol').setDescription('Tag alanlara verilecek özel rol').setRequired(true))
+    .addChannelOption((opt) =>
+      opt
+        .setName('kanal')
+        .setDescription('Tag alanların duyurulacağı kanal')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .addStringOption((opt) =>
+      opt.setName('tag').setDescription('Otomatik bulunamazsa kullanılacak yedek tag').setRequired(false)
+    )
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder()
+    .setName('tag-rol-kapat')
+    .setDescription('Sunucu tag rol sistemini kapatır')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder()
     .setName('durumayarla')
     .setDescription('Özel durum kuralı ekler, listeler veya siler (Bot Sahibi)')
     .addStringOption((opt) =>
@@ -1370,6 +1418,43 @@ client.on('presenceUpdate', (_oldPresence, newPresence) => {
   }
 });
 
+client.on('guildMemberUpdate', async (oldMember, newMember) => {
+  try {
+    if (!newMember?.guild || newMember.user?.bot) return;
+    const ayar = tagAyarlari.get(newMember.guild.id);
+    if (!ayar || !ayar.aktif || !ayar.roleId) return;
+
+    const aktifTag = sunucuTaginiBul(newMember.guild, ayar);
+    if (!aktifTag) return;
+
+    const onceTagVarMi = uyeTagKontrol(oldMember, aktifTag);
+    const simdiTagVarMi = uyeTagKontrol(newMember, aktifTag);
+    const rol = newMember.guild.roles.cache.get(ayar.roleId);
+    if (!rol) return;
+
+    if (!onceTagVarMi && simdiTagVarMi) {
+      const eklendi = await newMember.roles.add(rol, 'Sunucu tag rol sistemi').then(() => true).catch(() => false);
+      if (eklendi && ayar.channelId) {
+        const kanal =
+          newMember.guild.channels.cache.get(ayar.channelId) ||
+          (await newMember.guild.channels.fetch(ayar.channelId).catch(() => null));
+        if (kanal && kanal.isTextBased()) {
+          const bildirimMetni = `🏷️ ${newMember} sunucu tagını (**${aktifTag}**) aldı ve ${rol} rolü verildi!`;
+          const gonderilen = await kanal.send(bildirimMetni).catch(() => null);
+          if (gonderilen) {
+            gonderilenBotMesajiniKaydet(gonderilen, {
+              yer: `${newMember.guild.name} • #${kanal.name || 'tag-alanlar'}`,
+              mesaj: bildirimMetni
+            });
+          }
+        }
+      }
+    } else if (onceTagVarMi && !simdiTagVarMi && newMember.roles.cache.has(rol.id)) {
+      await newMember.roles.remove(rol, 'Sunucu tagı bırakıldı').catch(() => {});
+    }
+  } catch {}
+});
+
 client.on('guildMemberRemove', async (member) => {
   try {
     const kanalId = gelenGidenKanallari.get(member.guild.id);
@@ -1404,11 +1489,28 @@ client.on('guildMemberAdd', async (member) => {
   }
 
   const tagBilgi = tagAyarlari.get(member.guild.id);
-  if (tagBilgi && tagBilgi.tag && tagBilgi.roleId) {
-    const gorunenAd = `${member.user.globalName || ''} ${member.user.username || ''} ${member.displayName || ''}`;
-    if (gorunenAd.includes(tagBilgi.tag)) {
+  if (tagBilgi && tagBilgi.roleId && (!tagBilgi.tag || tagBilgi.aktif)) {
+    const aktifTag = sunucuTaginiBul(member.guild, tagBilgi);
+    if (aktifTag && uyeTagKontrol(member, aktifTag)) {
       const rol = member.guild.roles.cache.get(tagBilgi.roleId);
-      if (rol) member.roles.add(rol).catch(() => {});
+      if (rol) {
+        const eklendi = await member.roles.add(rol, 'Sunucu tag rol sistemi').then(() => true).catch(() => false);
+        if (eklendi && tagBilgi.aktif && tagBilgi.channelId) {
+          const kanal =
+            member.guild.channels.cache.get(tagBilgi.channelId) ||
+            (await member.guild.channels.fetch(tagBilgi.channelId).catch(() => null));
+          if (kanal && kanal.isTextBased()) {
+            const bildirimMetni = `🏷️ ${member} sunucu tagıyla (**${aktifTag}**) sunucuya katıldı ve ${rol} rolü verildi!`;
+            const gonderilen = await kanal.send(bildirimMetni).catch(() => null);
+            if (gonderilen) {
+              gonderilenBotMesajiniKaydet(gonderilen, {
+                yer: `${member.guild.name} • #${kanal.name || 'tag-alanlar'}`,
+                mesaj: bildirimMetni
+              });
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1524,6 +1626,73 @@ client.on('interactionCreate', async (interaction) => {
 
     if (ownerKomutlari.has(cmd) && !isBotOwner(interaction.user.id)) {
       return interaction.reply({ content: 'Bu komutu sadece bot sahipleri kullanabilir.', ephemeral: true });
+    }
+
+    if (cmd === 'tag-rol-ayarla') {
+      if (!interaction.guild) {
+        return interaction.reply({ content: 'Bu komut sadece sunucularda çalışır.', ephemeral: true });
+      }
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles) && !isBotOwner(interaction.user.id)) {
+        return interaction.reply({ content: 'Bu komutu kullanmak için **Rolleri Yönet** yetkin yok.', ephemeral: true });
+      }
+
+      const rol = interaction.options.getRole('rol', true);
+      const kanal = interaction.options.getChannel('kanal', true);
+      const yedekTag = interaction.options.getString('tag')?.trim() || null;
+
+      const mevcutAyar = tagAyarlari.get(interaction.guild.id) || {};
+      const yeniAyar = {
+        tag: yedekTag || mevcutAyar.tag || null,
+        roleId: rol.id,
+        channelId: kanal.id,
+        aktif: true
+      };
+
+      const bulunanTag = sunucuTaginiBul(interaction.guild, yeniAyar);
+      if (!bulunanTag) {
+        return interaction.reply({
+          content: '❌ Sunucunun otomatik tagı bulunamadı. İsteğe bağlı `tag` alanına sunucu tagını yazarak tekrar dene.',
+          ephemeral: true
+        });
+      }
+
+      yeniAyar.tag = bulunanTag;
+      tagAyarlari.set(interaction.guild.id, yeniAyar);
+      await sunucuAyariniKaydet(interaction.guild.id);
+
+      await interaction.guild.members.fetch().catch(() => {});
+      let verilenSayi = 0;
+      for (const [, uye] of interaction.guild.members.cache) {
+        if (uye.user.bot) continue;
+        if (uyeTagKontrol(uye, bulunanTag) && !uye.roles.cache.has(rol.id)) {
+          const eklendi = await uye.roles.add(rol, 'Sunucu tag rol sistemi').then(() => true).catch(() => false);
+          if (eklendi) verilenSayi++;
+        }
+      }
+
+      return interaction.reply({
+        content: `✅ Tag rol sistemi **aktif** edildi!\n• **Algılanan Tag:** \`${bulunanTag}\`\n• **Rol:** ${rol}\n• **Tag Alanlar Kanalı:** ${kanal}\n• **Mevcut Verilen Rol:** **${verilenSayi}** üye`
+      });
+    }
+
+    if (cmd === 'tag-rol-kapat') {
+      if (!interaction.guild) {
+        return interaction.reply({ content: 'Bu komut sadece sunucularda çalışır.', ephemeral: true });
+      }
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles) && !isBotOwner(interaction.user.id)) {
+        return interaction.reply({ content: 'Bu komutu kullanmak için **Rolleri Yönet** yetkin yok.', ephemeral: true });
+      }
+
+      const mevcutAyar = tagAyarlari.get(interaction.guild.id) || {};
+      tagAyarlari.set(interaction.guild.id, {
+        tag: mevcutAyar.tag || null,
+        roleId: mevcutAyar.roleId || null,
+        channelId: mevcutAyar.channelId || null,
+        aktif: false
+      });
+      await sunucuAyariniKaydet(interaction.guild.id);
+
+      return interaction.reply('🗑️ Sunucu tag rol sistemi **kapatıldı**.');
     }
 
     if (cmd === 'msjgonder') {
@@ -2117,14 +2286,19 @@ client.on('interactionCreate', async (interaction) => {
       if (!interaction.guild) return interaction.reply({ content: 'Bu komut sadece sunucularda çalışır.', ephemeral: true });
       const tag = interaction.options.getString('tag', true);
       const rol = interaction.options.getRole('rol', true);
-      tagAyarlari.set(interaction.guild.id, { tag, roleId: rol.id });
+      const mevcut = tagAyarlari.get(interaction.guild.id) || {};
+      tagAyarlari.set(interaction.guild.id, {
+        tag,
+        roleId: rol.id,
+        channelId: mevcut.channelId || null,
+        aktif: Boolean(mevcut.aktif)
+      });
       await sunucuAyariniKaydet(interaction.guild.id);
       await interaction.guild.members.fetch().catch(() => {});
       let verilenSayi = 0;
       for (const [, uye] of interaction.guild.members.cache) {
         if (uye.user.bot) continue;
-        const metin = `${uye.user.globalName || ''} ${uye.user.username || ''} ${uye.displayName || ''}`;
-        if (metin.includes(tag) && !uye.roles.cache.has(rol.id)) {
+        if (uyeTagKontrol(uye, tag) && !uye.roles.cache.has(rol.id)) {
           const eklendi = await uye.roles.add(rol).then(() => true).catch(() => false);
           if (eklendi) verilenSayi++;
         }
@@ -3176,15 +3350,20 @@ client.on('messageCreate', async (message) => {
       return message.reply('Kullanım: `.tagayarla <tag> @rol`');
     }
 
-    tagAyarlari.set(message.guild.id, { tag, roleId: rol.id });
+    const mevcut = tagAyarlari.get(message.guild.id) || {};
+    tagAyarlari.set(message.guild.id, {
+      tag,
+      roleId: rol.id,
+      channelId: mevcut.channelId || null,
+      aktif: Boolean(mevcut.aktif)
+    });
     await sunucuAyariniKaydet(message.guild.id);
     await message.guild.members.fetch().catch(() => {});
 
     let verilenSayi = 0;
     for (const [, uye] of message.guild.members.cache) {
       if (uye.user.bot) continue;
-      const metin = `${uye.user.globalName || ''} ${uye.user.username || ''} ${uye.displayName || ''}`;
-      if (metin.includes(tag) && !uye.roles.cache.has(rol.id)) {
+      if (uyeTagKontrol(uye, tag) && !uye.roles.cache.has(rol.id)) {
         const eklendi = await uye.roles.add(rol).then(() => true).catch(() => false);
         if (eklendi) verilenSayi++;
       }
