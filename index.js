@@ -1430,17 +1430,35 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
     const onceTagVarMi = uyeTagKontrol(oldMember, aktifTag);
     const simdiTagVarMi = uyeTagKontrol(newMember, aktifTag);
     const rol = newMember.guild.roles.cache.get(ayar.roleId);
-    if (!rol) return;
+    if (!rol) {
+      logKaydet('TAG', `Rol bulunamadı (${ayar.roleId}) - ${newMember.guild.name}`);
+      return;
+    }
 
     if (!onceTagVarMi && simdiTagVarMi) {
-      const eklendi = await newMember.roles.add(rol, 'Sunucu tag rol sistemi').then(() => true).catch(() => false);
-      if (eklendi && ayar.channelId) {
+      let rolVerildi = newMember.roles.cache.has(rol.id);
+      if (!rolVerildi) {
+        rolVerildi = await newMember.roles
+          .add(rol, 'Sunucu tag rol sistemi')
+          .then(() => true)
+          .catch((err) => {
+            logKaydet('TAG_HATA', `Rol verilemedi (${newMember.user.tag}): ${err?.message || err}`);
+            return false;
+          });
+      }
+
+      if (ayar.channelId) {
         const kanal =
           newMember.guild.channels.cache.get(ayar.channelId) ||
           (await newMember.guild.channels.fetch(ayar.channelId).catch(() => null));
         if (kanal && kanal.isTextBased()) {
-          const bildirimMetni = `🏷️ ${newMember} sunucu tagını (**${aktifTag}**) aldı ve ${rol} rolü verildi!`;
-          const gonderilen = await kanal.send(bildirimMetni).catch(() => null);
+          const bildirimMetni = rolVerildi
+            ? `🏷️ ${newMember} sunucu tagını (**${aktifTag}**) aldı ve ${rol} rolü verildi! Teşekkürler!`
+            : `⚠️ ${newMember} sunucu tagını (**${aktifTag}**) aldı ama yetki/rol sırası yüzünden ${rol} rolü verilemedi.`;
+          const gonderilen = await kanal.send(bildirimMetni).catch((err) => {
+            logKaydet('TAG_HATA', `Kanal mesajı atılamadı: ${err?.message || err}`);
+            return null;
+          });
           if (gonderilen) {
             gonderilenBotMesajiniKaydet(gonderilen, {
               yer: `${newMember.guild.name} • #${kanal.name || 'tag-alanlar'}`,
@@ -1452,7 +1470,70 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
     } else if (onceTagVarMi && !simdiTagVarMi && newMember.roles.cache.has(rol.id)) {
       await newMember.roles.remove(rol, 'Sunucu tagı bırakıldı').catch(() => {});
     }
-  } catch {}
+  } catch (err) {
+    logKaydet('TAG_HATA', `guildMemberUpdate hatası: ${err?.message || err}`);
+  }
+});
+
+client.on('userUpdate', async (oldUser, newUser) => {
+  try {
+    if (!newUser || newUser.bot) return;
+    const oldTag = oldUser?.primaryGuild?.tag || oldUser?.clan?.tag || '';
+    const newTag = newUser?.primaryGuild?.tag || newUser?.clan?.tag || '';
+    const nameChanged =
+      oldUser?.username !== newUser?.username || oldUser?.globalName !== newUser?.globalName;
+
+    if (oldTag === newTag && !nameChanged) return;
+
+    for (const [, guild] of client.guilds.cache) {
+      const ayar = tagAyarlari.get(guild.id);
+      if (!ayar || !ayar.aktif || !ayar.roleId) continue;
+
+      const aktifTag = sunucuTaginiBul(guild, ayar);
+      if (!aktifTag) continue;
+
+      const member = await guild.members.fetch(newUser.id).catch(() => null);
+      if (!member) continue;
+
+      const rol = guild.roles.cache.get(ayar.roleId);
+      if (!rol) continue;
+
+      const simdiTagVarMi = uyeTagKontrol(member, aktifTag);
+      const rolVarMi = member.roles.cache.has(rol.id);
+
+      if (simdiTagVarMi && !rolVarMi) {
+        const eklendi = await member.roles
+          .add(rol, 'Sunucu tag rol sistemi (userUpdate)')
+          .then(() => true)
+          .catch((err) => {
+            logKaydet('TAG_HATA', `userUpdate rol hatası (${newUser.tag}): ${err?.message || err}`);
+            return false;
+          });
+
+        if (ayar.channelId) {
+          const kanal =
+            guild.channels.cache.get(ayar.channelId) ||
+            (await guild.channels.fetch(ayar.channelId).catch(() => null));
+          if (kanal && kanal.isTextBased()) {
+            const bildirimMetni = eklendi
+              ? `🏷️ ${member} sunucu tagını (**${aktifTag}**) aldı ve ${rol} rolü verildi! Teşekkürler!`
+              : `⚠️ ${member} sunucu tagını (**${aktifTag}**) aldı ama yetki/rol sırası yüzünden ${rol} rolü verilemedi.`;
+            const gonderilen = await kanal.send(bildirimMetni).catch(() => null);
+            if (gonderilen) {
+              gonderilenBotMesajiniKaydet(gonderilen, {
+                yer: `${guild.name} • #${kanal.name || 'tag-alanlar'}`,
+                mesaj: bildirimMetni
+              });
+            }
+          }
+        }
+      } else if (!simdiTagVarMi && rolVarMi && newTag !== oldTag) {
+        await member.roles.remove(rol, 'Sunucu tagı bırakıldı').catch(() => {});
+      }
+    }
+  } catch (err) {
+    logKaydet('TAG_HATA', `userUpdate hatası: ${err?.message || err}`);
+  }
 });
 
 client.on('guildMemberRemove', async (member) => {
@@ -1500,7 +1581,7 @@ client.on('guildMemberAdd', async (member) => {
             member.guild.channels.cache.get(tagBilgi.channelId) ||
             (await member.guild.channels.fetch(tagBilgi.channelId).catch(() => null));
           if (kanal && kanal.isTextBased()) {
-            const bildirimMetni = `🏷️ ${member} sunucu tagıyla (**${aktifTag}**) sunucuya katıldı ve ${rol} rolü verildi!`;
+            const bildirimMetni = `🏷️ ${member} sunucu tagıyla (**${aktifTag}**) sunucuya katıldı ve ${rol} rolü verildi! Teşekkürler!`;
             const gonderilen = await kanal.send(bildirimMetni).catch(() => null);
             if (gonderilen) {
               gonderilenBotMesajiniKaydet(gonderilen, {
