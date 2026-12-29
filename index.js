@@ -633,72 +633,76 @@ function olusturSunucuEmbed(guild) {
 function olusturYardimKategoriEmbed(kategori = 'ana') {
   const kategoriler = {
     moderasyon: [
-      '• `.msjgönder <mesaj>` — Bot adından kanala mesaj göndərir.',
-      '• `.gelen-giden <#kanal | kapat>` — Giriş/çıxış mesaj kanalını qurur və ya bağlayır.',
-      '• `.lock` / `.unlock` — Kanalı yazışmaya bağlayır və ya açır.',
-      '• `.otorol <@rol | kapat>` — Yeni üzvlərə avtomatik rol verir.',
-      '• `.öneripanel [#panel] [#hedef]` — Düyməli təklif paneli açır.',
-      '• `.şikayetpanel [#panel] [#hedef]` — Düyməli şikayət paneli açır.',
-      '• `.destekpanel` — Ticket/dəstək açma paneli qurur.',
-      '• `.ban @üye [səbəb]` / `.kick @üye [səbəb]` — Moderasiya cəzaları.',
-      '• `.mute @üye <müddət>` / `.unmute @üye` — Susdurma və ləğvi.',
-      '• `.banaffı` — Serverdəki bütün banları qaldırır.',
-      '• `.rolver @üye @rol` / `.rolal @üye @rol` — Rol idarəsi.',
-      '• `.sil <1-100>` / `.nuke` — Mesaj təmizləmə və kanal sıfırlama.',
-      '• `.küfür-aç` / `.küfür-kapa` / `.sa-as <aç|kapa>` — Avto filtrlər.',
-      '• `.dm @üye <mesaj>` — Bot vasitəsilə DM göndərir.'
+      '• `.msjgönder <mesaj>` — Bot adına kanala mesaj gönderir.',
+      '• `.gelen-giden <#kanal | kapat>` — Giriş/çıkış mesaj kanalını ayarlar veya kapatır.',
+      '• `.lock` / `.unlock` — Kanalı yazışmaya kapatır veya açar.',
+      '• `.otorol <@rol | kapat>` — Yeni üyelere otomatik rol verir.',
+      '• `.öneripanel [#panel] [#hedef]` — Butonlu öneri paneli açar.',
+      '• `.şikayetpanel [#panel] [#hedef]` — Butonlu şikayet paneli açar.',
+      '• `.destekpanel` — Ticket/destek açma paneli kurar.',
+      '• `.ban @üye [sebep]` / `.kick @üye [sebep]` — Moderasyon cezaları.',
+      '• `.mute @üye <süre>` / `.unmute @üye` — Susturma ve kaldırma.',
+      '• `.banaffı` — Sunucudaki tüm yasakları kaldırır.',
+      '• `.rolver @üye @rol` / `.rolal @üye @rol` — Rol verme/alma.',
+      '• `.sil <1-100>` / `.nuke` — Mesaj silme ve kanal sıfırlama.',
+      '• `.küfür-aç` / `.küfür-kapa` / `.sa-as <aç|kapa>` — Otomatik filtreler.',
+      '• `.dm @üye <mesaj>` — Bot üzerinden DM gönderir.'
     ].join('\n'),
     genel: [
-      '• `.ai <sual>` — Gemini AI ilə cavab verir.',
-      '• `.tagdurum` — Canlı tag statistikasını və faizini göstərir.',
-      '• `.davet [@üye]` / `.davetlist` / `.davetlink` — Dəvət sistemi.',
-      '• `.afk [səbəb]` — AFK statusuna keçir.',
-      '• `.pp [@üye]` / `.banner [@üye]` — Avatar və banner.',
-      '• `.cekilis <müddət> <qazanan> [davetX] <ödül>` — Çəkiliş.',
-      '• `.ship @üye1 @üye2` — Uyğunluq faizi.',
-      '• `.kullanıcı [@üye]` / `.istatistikler` / `.swlogo` — Məlumatlar.',
-      '• `.yardım` — Kateqoriyalı yardım menyusu.'
+      '• `.ai <soru>` — Gemini AI ile yanıt verir.',
+      '• `.tagdurum` — Canlı tag istatistiklerini ve yüzdesini gösterir.',
+      '• `.davet [@üye]` / `.davetlist` / `.davetlink` — Davet sistemi.',
+      '• `.afk [sebep]` — AFK moduna geçer.',
+      '• `.pp [@üye]` / `.banner [@üye]` — Avatar ve banner gösterir.',
+      '• `.cekilis <süre> <kazanan> [davetX] <ödül>` — Çekiliş başlatır.',
+      '• `.ship @üye1 @üye2` — Uyum yüzdesi hesaplar.',
+      '• `.kullanıcı [@üye]` / `.istatistikler` / `.swlogo` — Bilgi komutları.',
+      '• `.yardım` — Kategorili yardım menüsü.'
     ].join('\n'),
     eglence: [
-      '• `.sayıtut` — 1-20 arası ədəd təxmin oyunu (3 haqq).',
-      '• `.zar` — 1-6 arası zər atır.',
-      '• `.şans` — Təsadüfi şans faizi verir.',
-      '• `.espri` — Qısa zarafat/espri göndərir.'
+      '• `.sayıtut` — 1-20 arası sayı tahmin oyunu (3 hak).',
+      '• `.zar` — 1-6 arası zar atar.',
+      '• `.şans` — Rastgele şans yüzdesi verir.',
+      '• `.espri` — Kısa espri gönderir.'
     ].join('\n'),
     hizmet: [
-      '• `.hizmetler` — Ümumi server və üzv xülasəsi.',
-      '• `.hizmetlersw` — Botun olduğu serverlərin siyahısı.',
-      '• `.aktiflik` — Ping, uptime və DB durumu.',
-      '• `.botekle` — Dəvət, sayt və YouTube düymələri.'
+      '• `.hizmetler` — Genel sunucu ve üye özeti.',
+      '• `.hizmetlersw` — Botun bulunduğu sunucuların listesi.',
+      '• `.aktiflik` — Ping, uptime ve veritabanı durumu.',
+      '• `.botekle` — Davet, site ve YouTube butonları.'
     ].join('\n'),
     sahip: [
-      '• `.ticket` — Dəstək bilet paneli.',
-      '• `.guard <aç|kapa|limit> [say]` — Audit Log və spam qoruması.',
-      '• `.tagayarla <tag> @rol` — Tag mətni və rolunu saxlayır.',
-      '• `/tag-rol-ayarla` / `/tag-rol-kapat` — Tag rolunu və bildiriş kanalını qurur/bağlayır.',
-      '• `.durumayarla` — Xüsusi statusa görə avtomatik rol.',
-      '• `.botsil [id|son]` — Botun göndərdiyi mesajı silir.',
-      '• `.limitsiz @üye` — Limitsiz AI statusunu dəyişir.',
-      '• `.yenile` — DB ayarlarını və slash əmrlərini yeniləyir.',
-      '• `.panel` / `.renderlog` — Owner DM paneli və son loglar.'
+      '• `.ticket` — Destek bilet paneli.',
+      '• `.guard <aç|kapa|limit> [sayı]` — Denetim Kaydı ve spam koruması.',
+      '• `.tagayarla <tag> @rol` — Tag metni ve rolünü kaydeder.',
+      '• `/tag-rol-ayarla` / `/tag-rol-kapat` — Tag rolünü ve bildirim kanalını ayarlar/kapatır.',
+      '• `.durumayarla` — Özel duruma göre otomatik rol.',
+      '• `.botsil [id|son]` — Botun gönderdiği mesajı siler.',
+      '• `.limitsiz @üye` — Sınırsız AI durumunu değiştirir.',
+      '• `.yenile` — Ayarları ve slash komutlarını yeniler.',
+      '• `.panel` / `.renderlog` — Owner DM paneli ve son loglar.'
     ].join('\n')
   };
 
   if (kategori === 'ana') {
     return new EmbedBuilder()
-      .setTitle('✨ NivaNexus Yardım Menüsü (Tam İzahlı)')
+      .setTitle('✨ NivaNexus Yardım Menüsü')
       .setColor(0x5865f2)
       .setDescription(
-        `**🛡️ Moderasyon:**\n${kategoriler.moderasyon}\n\n` +
-        `**🌐 Genel:**\n${kategoriler.genel}`
+        'Komutları görmek için aşağıdaki kategorilerden birine bas:\n\n' +
+        '• **Moderasyon** — Ban, kick, mute, rol, panel ve filtreler\n' +
+        '• **Genel** — AI, tagdurum, davet, çekiliş ve bilgi komutları\n' +
+        '• **Eğlence** — Sayıtut, zar, şans ve espri\n' +
+        '• **Hizmet** — İstatistik, sunucu listesi, aktiflik ve davet linkleri\n' +
+        '• **Sahip** — Guard, tag-rol, durumayarla, limitsiz ve panel'
       )
-      .setFooter({ text: 'Digər bölmələr üçün altdakı düymələrə bas.' });
+      .setFooter({ text: 'Her kategori kendi sayfasında açılır.' });
   }
 
   return new EmbedBuilder()
     .setTitle(`✨ NivaNexus Yardım • ${kategori.toUpperCase()}`)
     .setColor(0x5865f2)
-    .setDescription(kategoriler[kategori] || 'Kateqoriya tapılmadı.');
+    .setDescription(kategoriler[kategori] || 'Kategori bulunamadı.');
 }
 
 function olusturYardimButonlari() {
@@ -1122,7 +1126,7 @@ client.on('interactionCreate', async (interaction) => {
         const mevcut = tagAyarlari.get(interaction.guild.id) || {};
         tagAyarlari.set(interaction.guild.id, { ...mevcut, tag: mevcut.tag || sunucuTaginiBul(interaction.guild, mevcut), roleId: r.id, channelId: k.id, aktif: true });
         await sunucuAyariniKaydet(interaction.guild.id);
-        await interaction.reply({ content: `✅ Tag rolü ${r}, bildiriş kanalı ${k} ayarlandı. Üyeler taranıyor...`, ephemeral: true });
+        await interaction.reply({ content: `✅ Tag rolü ${r}, bildirim kanalı ${k} ayarlandı. Üyeler taranıyor...`, ephemeral: true });
         await interaction.guild.members.fetch().catch(() => {});
         for (const [, m] of interaction.guild.members.cache) {
           if (!m.user.bot) await tagRolSenkronizeEt(m, interaction.guild, 'ayar-senkron');
