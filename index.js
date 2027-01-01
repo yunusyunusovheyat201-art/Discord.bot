@@ -84,6 +84,7 @@ async function sablonKur(guild){
  await genel.send('💬 **İSLAM OCAĞI** kuruldu. Selamün aleyküm kardeşlerim.');
  const yetkiliKat=await kat('🛡️┊YETKİLİ',[{id:guild.roles.everyone.id,deny:[PF.ViewChannel]},{id:yetkili.id,allow:[PF.ViewChannel,PF.SendMessages]},{id:yonetici.id,allow:[PF.ViewChannel,PF.SendMessages]}]);
  await kan('🛡️┊yetkili-sohbet',yetkiliKat);await kan('📋┊log',yetkiliKat);
+ const botRol=guild.members.me?.roles.highest;if(botRol){let poz=botRol.position-1;for(const isim of['Yönetici','Yetkili','Üye','Kadın','Erkek','Şii','Sünni','Kayıtsız']){const r=guild.roles.cache.find(x=>x.name===isim);if(r&&poz>0)await r.setPosition(poz--).catch(e=>console.log('ROL SIRASI:',isim,e.message));}}
  otorolAyarlari.set(guild.id,{uyeRoleId:kayitsiz.id,botRoleId:null});await sunucuAyariniKaydet(guild.id);
 }
 // ===== SLASH =====
@@ -114,7 +115,11 @@ client.on('guildBanAdd',b=>guardAuditKontrol(b.guild,AuditLogEvent.MemberBanAdd,
 client.on('guildMemberUpdate',(_o,n)=>tagRolSenkronizeEt(n,n.guild));
 client.on('guildMemberRemove',async m=>{const d=uyeDavetEdenHaritasi.get(`${m.guild.id}:${m.id}`);if(d){kullaniciDavetArtir(m.guild.id,d,-1);uyeDavetEdenHaritasi.delete(`${m.guild.id}:${m.id}`);}const id=gelenGidenKanallari.get(m.guild.id),ch=id&&m.guild.channels.cache.get(id);if(ch?.isTextBased())ch.send(`📤 <@${m.id}> ayrıldı. Kalan: **${m.guild.memberCount}**`).catch(()=>{});});
 client.on('guildMemberAdd',async member=>{
- const o=otorolAyarlari.get(member.guild.id);if(o){const rid=member.user.bot?o.botRoleId:o.uyeRoleId,rol=rid&&member.guild.roles.cache.get(rid);if(rol)await member.roles.add(rol).catch(()=>{});}
+ await member.guild.roles.fetch().catch(()=>{});
+ const o=otorolAyarlari.get(member.guild.id);
+ const rid=member.user.bot?o?.botRoleId:(o?.uyeRoleId||member.guild.roles.cache.find(r=>r.name==='Kayıtsız')?.id);
+ const rol=rid&&member.guild.roles.cache.get(rid);
+ if(rol&&!member.roles.cache.has(rol.id))await member.roles.add(rol,'Kayıtsız otorol').catch(e=>console.log('KAYITSIZ VERILEMEDI:',member.user.tag,e.message));
  let davetEden=null;try{const onceki=sunucuDavetOnbellegi.get(member.guild.id)||new Map(),guncel=await member.guild.invites.fetch().catch(()=>null);if(guncel)for(const[code,inv]of guncel)if((inv.uses||0)>(onceki.get(code)||0)){const kayit=ozelDavetKodlari.get(code);davetEden=kayit?.inviterId||inv.inviter?.id||null;if(davetEden&&davetEden!==member.id){kullaniciDavetArtir(member.guild.id,davetEden);uyeDavetEdenHaritasi.set(`${member.guild.id}:${member.id}`,davetEden);}if(kayit&&kayit.inviterId!==member.id){ozelDavetKodlari.delete(code);aiLimitsizKullanicilar.add(kayit.inviterId);await globalAyarlariKaydet();}break;}await sunucuDavetleriniSenkronizeEt(member.guild);}catch{}
  const gid=gelenGidenKanallari.get(member.guild.id),ch=gid&&member.guild.channels.cache.get(gid);if(ch?.isTextBased())ch.send(`📥 Hoş geldin <@${member.id}>! **${member.guild.memberCount}** kişiyiz. Davet eden: ${davetEden?`<@${davetEden}>`:'Bilinmiyor'}`).catch(()=>{});
  await tagRolSenkronizeEt(member,member.guild);
@@ -139,11 +144,13 @@ client.on('interactionCreate',async interaction=>{
  }
  if(interaction.isButton()){
   if(interaction.customId.startsWith('sablon_')&&interaction.guild){
-   const secim=interaction.customId.slice(7),isimler={sunni:'Sünni',sii:'Şii',erkek:'Erkek',kadin:'Kadın'},rol=interaction.guild.roles.cache.find(r=>r.name===isimler[secim]);
+   await interaction.guild.roles.fetch().catch(()=>{});const secim=interaction.customId.slice(7),isimler={sunni:'Sünni',sii:'Şii',erkek:'Erkek',kadin:'Kadın'},rol=interaction.guild.roles.cache.find(r=>r.name===isimler[secim]);
    if(!rol)return interaction.reply({content:'❌ Rol bulunamadı.',flags:MessageFlags.Ephemeral});
    const grup=(secim==='sunni'||secim==='sii')?['Sünni','Şii']:['Erkek','Kadın'];
    for(const n of grup){const e=interaction.guild.roles.cache.find(r=>r.name===n);if(e&&interaction.member.roles.cache.has(e.id))await interaction.member.roles.remove(e).catch(()=>{});}
-   await interaction.member.roles.add(rol).catch(()=>{});
+   const uye2=await interaction.guild.members.fetch(interaction.user.id).catch(()=>interaction.member);
+   const eklendi=await uye2.roles.add(rol).then(()=>true).catch(e=>{console.log('ROL VERILEMEDI:',rol.name,e.message);return false;});
+   if(!eklendi)return interaction.reply({content:`❌ **${rol.name}** rolü verilemedi. Bot rolünü bu rolün üstüne taşı.`,flags:MessageFlags.Ephemeral});
    const m=await interaction.guild.members.fetch(interaction.user.id).catch(()=>interaction.member);
    const mezhep=['Sünni','Şii'].some(n=>m.roles.cache.some(r=>r.name===n)),cinsiyet=['Erkek','Kadın'].some(n=>m.roles.cache.some(r=>r.name===n));
    if(mezhep&&cinsiyet){const k=interaction.guild.roles.cache.find(r=>r.name==='Kayıtsız'),u=interaction.guild.roles.cache.find(r=>r.name==='Üye');if(u)await m.roles.add(u).catch(()=>{});if(k)await m.roles.remove(k).catch(()=>{});return interaction.reply({content:'✅ Kaydın tamamlandı, sunucu açıldı. Hoş geldin kardeşim!',flags:MessageFlags.Ephemeral});}
