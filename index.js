@@ -148,14 +148,20 @@ const client = new Client({
 const isBotOwner = id => BOT_OWNER_IDS.has(id);
 const hasUnlimitedAi = id => isBotOwner(id) || aiLimitsizKullanicilar.has(id);
 
-function hasPerm(ctx, perm) {
+async function getFreshMember(ctx) {
   const userId = ctx.user?.id || ctx.author?.id;
-  if (!userId) return false;
+  if (!ctx.guild || !userId) return null;
+  return ctx.member || await ctx.guild.members.fetch(userId).catch(() => null);
+}
+
+async function hasPerm(ctx, perm) {
+  const userId = ctx.user?.id || ctx.author?.id;
+  if (!userId || !ctx.guild) return false;
   if (isBotOwner(userId)) return true;
-  if (ctx.guild && ctx.guild.ownerId === userId) return true;
-  const perms = ctx.memberPermissions || ctx.member?.permissions;
-  if (!perms || typeof perms.has !== 'function') return false;
-  return perms.has(PF.Administrator) || perms.has(perm);
+  if (ctx.guild.ownerId === userId) return true;
+  const member = await getFreshMember(ctx);
+  if (!member?.permissions) return false;
+  return member.permissions.has(PF.Administrator) || member.permissions.has(perm);
 }
 
 function formatSure(ms) {
@@ -870,7 +876,7 @@ client.on('messageCreate', async message => {
     return aiIsteginiCalistirVeYanitla(message, message.author.id, message.author.username, soru);
   }
   if (cmd === 'msjgönder' || cmd === 'msjgonder') {
-    if (!hasPerm(message, PF.ManageMessages)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ManageMessages))) return message.reply('❌ Yetkin yok.');
     const msj = message.content.slice(1 + cmd.length).trim();
     if (!msj) return message.reply('Kullanım: `.msjgönder <mesaj>`');
     const g = await message.channel.send(msj).catch(() => null);
@@ -889,7 +895,7 @@ client.on('messageCreate', async message => {
   if (cmd === 'pp' || cmd === 'avatar') { const u = message.mentions.users.first() || message.author; return message.reply({ embeds: [new EmbedBuilder().setTitle(`${u.tag} Avatarı`).setImage(u.displayAvatarURL({ size: 1024 }))] }); }
   if (cmd === 'banner') { const u = await (message.mentions.users.first() || message.author).fetch(true).catch(() => null); return message.reply(u?.bannerURL({ size: 1024 }) || 'Banner yok.'); }
   if (cmd === 'cekilis' || cmd === 'çekiliş') {
-    if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.');
     let i = 2, ds = '';
     if (args[2] && davetSartiAyristir(args[2])) { ds = args[2]; i = 3; }
     const r = await cekilisBaslat({ channel: message.channel, creatorTag: message.author.tag, sureStr: args[0], kazananSayisi: parseInt(args[1], 10), davetSartiStr: ds, odul: args.slice(i).join(' ') });
@@ -909,47 +915,51 @@ client.on('messageCreate', async message => {
   if (cmd === 'şans' || cmd === 'sans') return message.reply(`🍀 **%${Math.floor(Math.random() * 101)}**`);
   if (cmd === 'espri') return message.reply('😄 Taksi hâlâ dönüyor.');
 
-  if (cmd === 'gelen-giden') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); args[0] === 'kapat' ? gelenGidenKanallari.delete(message.guild.id) : gelenGidenKanallari.set(message.guild.id, (message.mentions.channels.first() || message.channel).id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Güncellendi.'); }
-  if (cmd === 'lock') { if (!hasPerm(message, PF.ManageChannels)) return message.reply('❌ Yetkin yok.'); await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, { SendMessages: false }).catch(() => {}); return message.reply('🔒 Kilitlendi.'); }
-  if (cmd === 'unlock') { if (!hasPerm(message, PF.ManageChannels)) return message.reply('❌ Yetkin yok.'); await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, { SendMessages: null }).catch(() => {}); return message.reply('🔓 Açıldı.'); }
-  if (cmd === 'otorol') { if (!hasPerm(message, PF.ManageRoles)) return message.reply('❌ Yetkin yok.'); otorolAyarlari.set(message.guild.id, { uyeRoleId: message.mentions.roles.first()?.id || null, botRoleId: null }); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Otorol güncellendi.'); }
-  if (cmd === 'öneripanel' || cmd === 'oneripanel') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); oneriHedefKanallari.set(message.guild.id, message.channel.id); await sunucuAyariniKaydet(message.guild.id); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('💡 Öneri Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('oneri_soyle_btn').setLabel('Öneri Gönder').setStyle(ButtonStyle.Success))] }); }
-  if (cmd === 'şikayetpanel' || cmd === 'sikayetpanel') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); sikayetHedefKanallari.set(message.guild.id, message.channel.id); await sunucuAyariniKaydet(message.guild.id); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('🚨 Şikayet Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sikayet_soyle_btn').setLabel('Şikayet Gönder').setStyle(ButtonStyle.Danger))] }); }
-  if (cmd === 'destekpanel' || cmd === 'ticket') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('🎫 Destek Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Aç').setStyle(ButtonStyle.Primary))] }); }
-  if (cmd === 'sil') { if (!hasPerm(message, PF.ManageMessages)) return message.reply('❌ Yetkin yok.'); const s = await message.channel.bulkDelete(Math.min(100, Math.max(1, parseInt(args[0], 10) || 1)), true).catch(() => null); return message.reply(`🧹 ${s?.size || 0} mesaj silindi.`); }
-  if (cmd === 'nuke') { if (!hasPerm(message, PF.ManageChannels)) return message.reply('❌ Yetkin yok.'); const c = await message.channel.clone().catch(() => null); if (!c) return message.reply('❌ Kanal kopyalanamadı.'); await message.channel.delete().catch(() => {}); return c.send('💥 Kanal sıfırlandı.').catch(() => {}); }
+  if (cmd === 'gelen-giden') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); args[0] === 'kapat' ? gelenGidenKanallari.delete(message.guild.id) : gelenGidenKanallari.set(message.guild.id, (message.mentions.channels.first() || message.channel).id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Güncellendi.'); }
+  if (cmd === 'lock') { if (!(await hasPerm(message, PF.ManageChannels))) return message.reply('❌ Yetkin yok.'); await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, { SendMessages: false }).catch(() => {}); return message.reply('🔒 Kilitlendi.'); }
+  if (cmd === 'unlock') { if (!(await hasPerm(message, PF.ManageChannels))) return message.reply('❌ Yetkin yok.'); await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, { SendMessages: null }).catch(() => {}); return message.reply('🔓 Açıldı.'); }
+  if (cmd === 'otorol') { if (!(await hasPerm(message, PF.ManageRoles))) return message.reply('❌ Yetkin yok.'); otorolAyarlari.set(message.guild.id, { uyeRoleId: message.mentions.roles.first()?.id || null, botRoleId: null }); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Otorol güncellendi.'); }
+  if (cmd === 'öneripanel' || cmd === 'oneripanel') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); oneriHedefKanallari.set(message.guild.id, message.channel.id); await sunucuAyariniKaydet(message.guild.id); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('💡 Öneri Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('oneri_soyle_btn').setLabel('Öneri Gönder').setStyle(ButtonStyle.Success))] }); }
+  if (cmd === 'şikayetpanel' || cmd === 'sikayetpanel') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); sikayetHedefKanallari.set(message.guild.id, message.channel.id); await sunucuAyariniKaydet(message.guild.id); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('🚨 Şikayet Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sikayet_soyle_btn').setLabel('Şikayet Gönder').setStyle(ButtonStyle.Danger))] }); }
+  if (cmd === 'destekpanel' || cmd === 'ticket') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); return message.channel.send({ embeds: [new EmbedBuilder().setTitle('🎫 Destek Paneli')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('destek_ticket_ac_btn').setLabel('Destek Aç').setStyle(ButtonStyle.Primary))] }); }
+  if (cmd === 'sil') { if (!(await hasPerm(message, PF.ManageMessages))) return message.reply('❌ Yetkin yok.'); const s = await message.channel.bulkDelete(Math.min(100, Math.max(1, parseInt(args[0], 10) || 1)), true).catch(() => null); return message.reply(`🧹 ${s?.size || 0} mesaj silindi.`); }
+  if (cmd === 'nuke') { if (!(await hasPerm(message, PF.ManageChannels))) return message.reply('❌ Yetkin yok.'); const c = await message.channel.clone().catch(() => null); if (!c) return message.reply('❌ Kanal kopyalanamadı.'); await message.channel.delete().catch(() => {}); return c.send('💥 Kanal sıfırlandı.').catch(() => {}); }
 
   if (cmd === 'kick') {
-    if (!hasPerm(message, PF.KickMembers)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.KickMembers))) return message.reply('❌ Yetkin yok.');
     const target = message.mentions.members.first();
     if (!target) return message.reply('❌ Atılacak üyeyi etiketle.');
     if (isBotOwner(target.id) || target.id === message.guild.ownerId) return message.reply('❌ Bu kişi atılamaz.');
+    const actor = await getFreshMember(message);
+    if (message.author.id !== message.guild.ownerId && !isBotOwner(message.author.id) && actor && target.roles.highest.position >= actor.roles.highest.position) return message.reply('❌ Kendi rolündeki veya üstündeki kişiyi atamazsın.');
     if (!target.kickable) return message.reply('❌ Yetkim bu üyeyi atmaya yetmiyor.');
     await target.kick(args.slice(1).join(' ') || 'Sebep belirtilmedi');
     return message.reply(`👢 **${target.user.tag}** atıldı.`);
   }
 
   if (cmd === 'ban') {
-    if (!hasPerm(message, PF.BanMembers)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.BanMembers))) return message.reply('❌ Yetkin yok.');
     const targetUser = message.mentions.users.first();
     if (!targetUser) return message.reply('❌ Yasaklanacak kullanıcıyı etiketle.');
     if (targetUser.id === message.author.id) return message.reply('❌ Kendini yasaklayamazsın.');
     if (isBotOwner(targetUser.id) || targetUser.id === message.guild.ownerId) return message.reply('❌ Bu kullanıcı yasaklanamaz.');
     const member = await message.guild.members.fetch(targetUser.id).catch(() => null);
+    const actor = await getFreshMember(message);
+    if (member && message.author.id !== message.guild.ownerId && !isBotOwner(message.author.id) && actor && member.roles.highest.position >= actor.roles.highest.position) return message.reply('❌ Kendi rolündeki veya üstündeki kişiyi yasaklayamazsın.');
     if (member && !member.bannable) return message.reply('❌ Yetkim bu üyeyi yasaklamaya yetmiyor.');
     await message.guild.members.ban(targetUser.id, { reason: args.slice(1).join(' ') || 'Sebep belirtilmedi' });
     return message.reply(`🔨 **${targetUser.tag}** yasaklandı.`);
   }
 
   if (cmd === 'banaffı' || cmd === 'banaffi') {
-    if (!hasPerm(message, PF.BanMembers)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.BanMembers))) return message.reply('❌ Yetkin yok.');
     const b = await message.guild.bans.fetch().catch(() => null);
     if (b) for (const [, x] of b) await message.guild.members.unban(x.user.id).catch(() => {});
     return message.reply('🔓 Tüm yasaklar kaldırıldı.');
   }
 
   if (cmd === 'mute') {
-    if (!hasPerm(message, PF.ModerateMembers)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ModerateMembers))) return message.reply('❌ Yetkin yok.');
     const target = message.mentions.members.first();
     if (!target || !target.moderatable) return message.reply('❌ Susturulacak üye bulunamadı veya yetkim yetmiyor.');
     await target.timeout(sureMetniniMsCevir(args[1]) || 60000);
@@ -957,7 +967,7 @@ client.on('messageCreate', async message => {
   }
 
   if (cmd === 'unmute') {
-    if (!hasPerm(message, PF.ModerateMembers)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ModerateMembers))) return message.reply('❌ Yetkin yok.');
     const target = message.mentions.members.first();
     if (!target) return message.reply('❌ Üye etiketle.');
     await target.timeout(null);
@@ -965,7 +975,7 @@ client.on('messageCreate', async message => {
   }
 
   if (cmd === 'rolver') {
-    if (!hasPerm(message, PF.ManageRoles)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ManageRoles))) return message.reply('❌ Yetkin yok.');
     const m = message.mentions.members.first(), r = message.mentions.roles.first();
     if (!m || !r) return message.reply('❌ Kullanım: `.rolver @üye @rol`');
     await m.roles.add(r).catch(() => {});
@@ -973,17 +983,17 @@ client.on('messageCreate', async message => {
   }
 
   if (cmd === 'rolal') {
-    if (!hasPerm(message, PF.ManageRoles)) return message.reply('❌ Yetkin yok.');
+    if (!(await hasPerm(message, PF.ManageRoles))) return message.reply('❌ Yetkin yok.');
     const m = message.mentions.members.first(), r = message.mentions.roles.first();
     if (!m || !r) return message.reply('❌ Kullanım: `.rolal @üye @rol`');
     await m.roles.remove(r).catch(() => {});
     return message.reply('🗑️ Rol alındı.');
   }
 
-  if (cmd === 'küfür-aç' || cmd === 'kufur-ac') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); kufurAktifSunucular.add(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Küfür engel açıldı.'); }
-  if (cmd === 'küfür-kapa' || cmd === 'kufur-kapa') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); kufurAktifSunucular.delete(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Küfür engel kapatıldı.'); }
-  if (cmd === 'sa-as') { if (!hasPerm(message, PF.ManageGuild)) return message.reply('❌ Yetkin yok.'); args[0] === 'kapa' ? saAsAktifSunucular.delete(message.guild.id) : saAsAktifSunucular.add(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ SA-AS güncellendi.'); }
-  if (cmd === 'dm') { if (!hasPerm(message, PF.Administrator)) return message.reply('❌ Yetkin yok.'); const u = message.mentions.users.first(); if (!u) return message.reply('❌ Kullanıcı etiketle.'); await u.send(args.slice(1).join(' ') || 'Merhaba').catch(() => {}); return message.reply('✅ DM gönderildi.'); }
+  if (cmd === 'küfür-aç' || cmd === 'kufur-ac') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); kufurAktifSunucular.add(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Küfür engel açıldı.'); }
+  if (cmd === 'küfür-kapa' || cmd === 'kufur-kapa') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); kufurAktifSunucular.delete(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Küfür engel kapatıldı.'); }
+  if (cmd === 'sa-as') { if (!(await hasPerm(message, PF.ManageGuild))) return message.reply('❌ Yetkin yok.'); args[0] === 'kapa' ? saAsAktifSunucular.delete(message.guild.id) : saAsAktifSunucular.add(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ SA-AS güncellendi.'); }
+  if (cmd === 'dm') { if (!(await hasPerm(message, PF.Administrator))) return message.reply('❌ Yetkin yok.'); const u = message.mentions.users.first(); if (!u) return message.reply('❌ Kullanıcı etiketle.'); await u.send(args.slice(1).join(' ') || 'Merhaba').catch(() => {}); return message.reply('✅ DM gönderildi.'); }
 
   if (isBotOwner(message.author.id)) {
     if (cmd === 'guard') { if (args[0] === 'kapat') guardAktifSunucular.delete(message.guild.id); else if (args[0] === 'limit' && parseInt(args[1], 10) > 0) guardLimitler.set(message.guild.id, parseInt(args[1], 10)); else guardAktifSunucular.add(message.guild.id); await sunucuAyariniKaydet(message.guild.id); return message.reply('✅ Guard güncellendi.'); }
